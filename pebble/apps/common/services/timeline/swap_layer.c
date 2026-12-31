@@ -2,6 +2,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <pbl/util/math.h>
+#include <pbl/util/misc.h>
+#include <pbl/util/size.h>
 
 #include <pebble/applib/applib_malloc.h>
 #include <pebble/applib/graphics/graphics.h>
@@ -175,7 +177,27 @@ static void prv_refresh_next_layer(SwapLayer *swap_layer) {
 // STATUS LAYER FUNCTIONS
 //////////////////////////
 
+LayoutLayer *swap_layer_get_layout_at(const SwapLayer *swap_layer, int16_t y) {
+  LayoutLayer *layouts[] = {swap_layer->previous, swap_layer->next};
+  for (size_t i = 0; i < PBL_ARRAY_SIZE(layouts); i++) {
+    if (layouts[i]) {
+      const GRect *frame = &layouts[i]->layer.frame;
+      if (PBL_IN_RANGE(y, frame->origin.y, frame->origin.y + frame->size.h - 1)) {
+        return layouts[i];
+      }
+    }
+  }
+  return swap_layer->current;
+}
+
 static void prv_update_status_bar_color(SwapLayer *swap_layer) {
+  if (swap_layer->current && notification_layout_is_full_color()) {
+    prv_update_colors(
+        swap_layer, notification_layout_get_card_bg_color(swap_layer_get_layout_at(swap_layer, 0)),
+        true);
+    return;
+  }
+
   // Set initial values to assume failure
   bool color_status_bar = false;
   GColor bg_color = GColorClear;
@@ -249,9 +271,11 @@ static void prv_arrow_layer_update_proc(Layer *layer, GContext *ctx) {
   ArrowLayer *arrow_layer = (ArrowLayer *)layer;
 
   const GRect *layer_bounds = &layer->bounds;
+  [[maybe_unused]] const LayoutLayer *card =
+      PBL_CONTAINER_OF(arrow_layer, SwapLayer, arrow_layer)->current;
 
 #if PBL_RECT
-  graphics_context_set_fill_color(ctx, system_theme_get_bg_color());
+  graphics_context_set_fill_color(ctx, notification_layout_get_card_bg_color(card));
   graphics_fill_rect(ctx, layer_bounds);
 #endif
 
@@ -269,8 +293,10 @@ static void prv_arrow_layer_update_proc(Layer *layer, GContext *ctx) {
   const GCompOp compositing_mode = GCompOpSet;
 #elif PBL_COLOR
   // The arrow bitmap is black: tint it to stay visible in dark mode
-  const GCompOp compositing_mode = system_theme_is_dark_mode() ? GCompOpTint : GCompOpSet;
-  graphics_context_set_tint_color(ctx, system_theme_get_fg_color());
+  const GColor arrow_color = notification_layout_get_card_fg_color(card);
+  const GCompOp compositing_mode =
+      gcolor_equal(arrow_color, GColorBlack) ? GCompOpSet : GCompOpTint;
+  graphics_context_set_tint_color(ctx, arrow_color);
 #else
   const GCompOp compositing_mode =
       system_theme_is_dark_mode() ? GCompOpAssignInverted : GCompOpAssign;

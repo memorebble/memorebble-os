@@ -375,6 +375,17 @@ config APP_SCALING
       Scale legacy lower-resolution apps to the current display via
       the compositor.
 
+config CLASSIC_UI
+    bool "Classic interface"
+    default y
+    depends on PLATFORM_EMERY && SHELL_WATCHFACE && !SHELL_SDK
+    help
+      Offer the interfaces of firmware 3.x and of its Kickstarter video in
+      Settings, Themes: the app menu made of cards, its folding
+      transitions to and from apps, and the timeline that unfolds from a
+      dot. Notifications are filled with the color of their app. Lists look
+      the same in all of them.
+
 config ORIENTATION_MANAGER
     bool "Orientation manager UI"
     help

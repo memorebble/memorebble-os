@@ -7,6 +7,7 @@
 #include <pbl/kernel/fatal.h>
 #include <pbl/kernel/time.h>
 #include <pbl/logging/logging.h>
+#include <pbl/util/size.h>
 #include <pbl/util/testing.h>
 #include <pbl/util/uuid.h>
 
@@ -14,6 +15,7 @@
 #include <pebble/applib/app_malloc.h>
 #include <pebble/applib/app_timer.h>
 #include <pebble/apps/system/timeline/animations.h>
+#include <pebble/apps/system/timeline/classic.h>
 #include <pebble/apps/system/timeline/model.h>
 #include <pebble/apps/system/timeline/pin_window.h>
 #include <pebble/apps/system/timeline/timeline.h>
@@ -26,6 +28,7 @@
 #include <pebble/services/compositor/compositor_transitions.h>
 #include <pebble/services/time.h>
 #include <pebble/shell/normal/watchface.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/syscalls.h>
 #include <pebble/ui/app_window_stack.h>
@@ -37,13 +40,23 @@
 // This is used to determine whether this app was launched as Timeline or Timeline Past.
 // See timeline_get_app_info, timeline_past_get_app_info, and the usage of sys_get_app_uuid.
 
-#if PBL_ROUND
-#define ANIMATION_DOT   1
-#define ANIMATION_SLIDE 0
-#else
-#define ANIMATION_DOT   0
-#define ANIMATION_SLIDE 1
+#ifdef CONFIG_CLASSIC_UI
+//! Read once when the app starts, because the setting may change while it runs
+static bool s_is_classic_ui;
 #endif
+
+static bool prv_is_classic_ui(void) {
+#ifdef CONFIG_CLASSIC_UI
+  return s_is_classic_ui;
+#else
+  return false;
+#endif
+}
+
+//! Whether icons unfold from and fold into a dot in the center of the screen instead of sliding
+static bool prv_use_dot_animations(void) {
+  return PBL_IF_ROUND_ELSE(true, prv_is_classic_ui());
+}
 
 typedef struct TimelineAppStyle {
   int16_t peek_offset_y;
@@ -70,6 +83,10 @@ static TimelineAppData *s_app_data;
 
 static const uint32_t TIMELINE_SLIDE_ANIMATION_MS = 150;
 static const uint32_t PEEK_SHOW_TIME_MS = 660;
+#ifdef CONFIG_CLASSIC_UI
+static const uint32_t PEEK_SHOW_TIME_CLASSIC_MS = 1300;
+static const uint32_t CLASSIC_ICON_LAND_MS = 200;
+#endif
 
 static const TimelineAppStyle *prv_get_style(void) {
   return s_styles[PBL_IF_ROUND_ELSE(PreferredContentSizeDefault, system_theme_get_content_size())];
@@ -139,6 +156,15 @@ static bool prv_set_state(TimelineAppData *data, TimelineAppState next_state) {
 
 PBL_T_STATIC void prv_init_peek_layer(TimelineAppData *data);
 
+[[maybe_unused]] static const CompositorTransition *prv_get_transition(bool is_future,
+                                                                       bool to_timeline) {
+  // The classic list has no sidebar, like an empty timeline
+  [[maybe_unused]] const bool has_no_sidebar = prv_is_classic_ui() || timeline_model_is_empty();
+  return PBL_IF_RECT_ELSE(
+      compositor_slide_transition_timeline_get(is_future, to_timeline, has_no_sidebar),
+      compositor_dot_transition_timeline_get(is_future, to_timeline));
+}
+
 static void prv_launch_watchface(void *data) {
 #ifdef CONFIG_SHELL_SDK
   // FIXME: We don't want to show off our unfinished animations in the sdkshell
@@ -147,9 +173,7 @@ static void prv_launch_watchface(void *data) {
 
   const bool is_future = (s_app_data->timeline_model.direction == TimelineIterDirectionFuture);
   const bool to_timeline = false;
-  const CompositorTransition *transition = PBL_IF_RECT_ELSE(
-      compositor_slide_transition_timeline_get(is_future, to_timeline, timeline_model_is_empty()),
-      compositor_dot_transition_timeline_get(is_future, to_timeline));
+  const CompositorTransition *transition = prv_get_transition(is_future, to_timeline);
 
   watchface_launch_default(transition);
 #endif
@@ -163,9 +187,7 @@ static void prv_launch_watchface(void *data) {
 static void prv_swap_timeline(void *data) {
   const bool is_future = (s_app_data->timeline_model.direction == TimelineIterDirectionFuture);
   const bool to_timeline = true;
-  const CompositorTransition *transition = PBL_IF_RECT_ELSE(
-      compositor_slide_transition_timeline_get(!is_future, to_timeline, timeline_model_is_empty()),
-      compositor_dot_transition_timeline_get(!is_future, to_timeline));
+  const CompositorTransition *transition = prv_get_transition(!is_future, to_timeline);
   static TimelineArgs args = (TimelineArgs){.force_full = true};
   args.force_display_day_sep_on_start = s_app_data->day_sep_displayed_on_start;
   if (is_future) {
@@ -196,26 +218,22 @@ static void prv_cleanup_timer(AppTimer **timer) {
   *timer = nullptr;
 }
 
-#if ANIMATION_DOT
 static void prv_exit_timer_callback(void *context) {
   TimelineAppData *data = context;
   data->timeline_layer.animating_intro_or_exit = false;
   main_work_call(prv_launch_watchface, data);
 }
-#endif
 
 static void prv_intro_or_exit_anim_started(Animation *anim, void *context) {
   TimelineAppData *data = context;
   data->timeline_layer.animating_intro_or_exit = true;
 }
 
-#if ANIMATION_DOT
 static void prv_exit_anim_stopped(Animation *animation, bool finished, void *context) {
   // we must use a timer to allow the last frame to render
   const int exit_timeout_ms = 2 * ANIMATION_TARGET_FRAME_INTERVAL_MS;
   app_timer_register(exit_timeout_ms, prv_exit_timer_callback, context);
 }
-#endif
 
 //! Used for setting the animation frame source and/or destination of the peek layer.
 //! If use_pin is true, the animation frame size and position will be that of the first pin icon.
@@ -223,14 +241,16 @@ static void prv_exit_anim_stopped(Animation *animation, bool finished, void *con
 //! depending on the scroll direction.
 static void prv_get_icon_animation_frame(TimelineAppData *data, GRect *icon_frame_out, bool use_pin,
                                          bool shift_offscreen) {
-#if ANIMATION_DOT
-  const GRect *layer_frame = &data->timeline_window.layer.frame;
-  *icon_frame_out = (GRect){
-    .origin.x = layer_frame->origin.x + (layer_frame->size.w - UNFOLD_DOT_SIZE_PX) / 2,
-    .origin.y = layer_frame->origin.y + (layer_frame->size.h - UNFOLD_DOT_SIZE_PX) / 2,
-    .size = UNFOLD_DOT_SIZE,
-  };
-#elif ANIMATION_SLIDE
+  if (prv_use_dot_animations()) {
+    const GRect *layer_frame = &data->timeline_window.layer.frame;
+    *icon_frame_out = (GRect){
+      .origin.x = layer_frame->origin.x + (layer_frame->size.w - UNFOLD_DOT_SIZE_PX) / 2,
+      .origin.y = layer_frame->origin.y + (layer_frame->size.h - UNFOLD_DOT_SIZE_PX) / 2,
+      .size = UNFOLD_DOT_SIZE,
+    };
+    return;
+  }
+
   GRect icon_frame;
   TimelineLayout *first_timeline_layout = timeline_layer_get_current_layout(&data->timeline_layer);
   if (first_timeline_layout && use_pin) {
@@ -253,10 +273,8 @@ static void prv_get_icon_animation_frame(TimelineAppData *data, GRect *icon_fram
     }
   }
   *icon_frame_out = icon_frame;
-#endif
 }
 
-#if ANIMATION_DOT
 static Animation *prv_create_peek_exit_anim(TimelineAppData *data, TimelineAppState prev_state,
                                             uint32_t duration) {
   PeekLayer *peek_layer = &data->peek_layer;
@@ -293,7 +311,6 @@ static Animation *prv_create_peek_exit_anim(TimelineAppData *data, TimelineAppSt
   // Play only a section to reduce the duration to the scaling, ignoring the PDCS duration
   return (Animation *)peek_layer_create_play_section_animation(&data->peek_layer, 0, duration);
 }
-#endif
 
 static Animation *prv_create_sidebar_animation(TimelineAppData *data, bool open) {
   int16_t to_sidebar_width;
@@ -311,14 +328,16 @@ static Animation *prv_create_sidebar_animation(TimelineAppData *data, bool open)
 }
 
 static void prv_exit(TimelineAppData *data) {
-  [[maybe_unused]] const TimelineAppState prev_state = data->state;
+  const TimelineAppState prev_state = data->state;
   if (!prv_set_state(data, TimelineAppStateExit)) {
     return;
   }
 
-#if ANIMATION_SLIDE
-  prv_launch_watchface(data);
-#elif ANIMATION_DOT
+  if (!prv_use_dot_animations() || prv_is_classic_ui()) {
+    prv_launch_watchface(data);
+    return;
+  }
+
   const uint32_t duration = interpolate_moook_in_duration();
 
   animation_unschedule(data->current_animation);
@@ -340,7 +359,6 @@ static void prv_exit(TimelineAppData *data) {
   if (peek_anim) {
     animation_schedule(peek_anim);
   }
-#endif
 }
 
 static void prv_inactive_timer_callback(void *data) {
@@ -361,12 +379,16 @@ static void prv_inactive_timer_refresh(TimelineAppData *data) {
 // Pin View
 /////////////////////////////////////
 
+static GColor prv_get_list_bg_color(TimelineAppData *data) {
+  return prv_is_classic_ui() ? data->timeline_layer.sidebar_color : GColorWhite;
+}
+
 static void prv_move_timeline_layer_stopped(Animation *animation, bool finished, void *context) {
   TimelineAppData *data = context;
 
   // reset the timeline layer
   data->timeline_layer.layer.bounds.origin.x = 0;
-  window_set_background_color(&data->timeline_window, GColorWhite);
+  window_set_background_color(&data->timeline_window, prv_get_list_bg_color(data));
 
   if (!finished) {
     return;
@@ -488,8 +510,26 @@ static void prv_back_click_handler(ClickRecognizerRef recognizer, void *context)
   prv_exit(data);
 }
 
+#ifdef CONFIG_CLASSIC_UI
+//! What is below the line only appears once the line is in place
+static Animation *prv_create_classic_land(TimelineAppData *data, bool from_peek) {
+  layer_set_hidden((Layer *)&data->timeline_layer.day_separator, true);
+  layer_set_hidden((Layer *)&data->timeline_layer.end_of_timeline, true);
+  return timeline_classic_create_land_animation(&data->timeline_layer, from_peek);
+}
+#endif
+
 static void prv_up_down_stopped(Animation *animation, bool finished, void *context) {
   TimelineAppData *data = context;
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic_ui()) {
+    if (data->timeline_layer.classic_view.phase == TimelineClassicPhase_Land) {
+      // Bring back what prv_create_classic_land hid
+      timeline_layer_show_current_day_layouts(&data->timeline_layer);
+    }
+    timeline_classic_set_phase(&data->timeline_layer, TimelineClassicPhase_List);
+  }
+#endif
   if (finished) {
     prv_set_state(data, TimelineAppStateStationary);
   }
@@ -504,9 +544,17 @@ static void prv_hide_day_sep_stopped(Animation *animation, bool finished, void *
   data->current_animation = nullptr;
   prv_update_timeline_layer(data);
 
-  Animation *move_animation = timeline_layer_create_up_down_animation(
-      &data->timeline_layer, TIMELINE_UP_DOWN_ANIMATION_DURATION_MS / 2,
-      timeline_animation_interpolate_moook_second_half);
+  Animation *move_animation;
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic_ui()) {
+    move_animation = prv_create_classic_land(data, false);
+  } else
+#endif
+  {
+    move_animation = timeline_layer_create_up_down_animation(
+        &data->timeline_layer, TIMELINE_UP_DOWN_ANIMATION_DURATION_MS / 2,
+        timeline_animation_interpolate_moook_second_half);
+  }
   animation_set_handlers(move_animation,
                          (AnimationHandlers){
                            .stopped = prv_up_down_stopped,
@@ -695,9 +743,9 @@ static void prv_remove_pin(TimelineAppData *data, Uuid *id) {
 static void prv_resync_pins(TimelineAppData *data) {
   // A removal moves the others, so look again after each one
   bool removed = true;
-  for (int n = 0; removed && (n < TIMELINE_NUM_VISIBLE_ITEMS); n++) {
+  for (int n = 0; removed && (n < timeline_model_get_num_visible_items()); n++) {
     removed = false;
-    for (int i = 0; i < TIMELINE_NUM_VISIBLE_ITEMS; i++) {
+    for (int i = 0; i < timeline_model_get_num_visible_items(); i++) {
       TimelineIterState *state = timeline_model_get_iter_state(i);
       if (state->node && !timeline_exists(&state->pin.header.id)) {
         Uuid id = state->pin.header.id;
@@ -707,7 +755,7 @@ static void prv_resync_pins(TimelineAppData *data) {
       }
     }
   }
-  for (int i = 0; i < TIMELINE_NUM_VISIBLE_ITEMS; i++) {
+  for (int i = 0; i < timeline_model_get_num_visible_items(); i++) {
     if (timeline_model_get_iter_state(i)->node) {
       prv_refresh_pin(data, i);
     }
@@ -737,7 +785,7 @@ static void prv_blobdb_event_handler(void *notification, void *context) {
     prv_remove_pin(data, id);
     prv_update_timeline_layer(data);
   } else if (type == BlobDBEventTypeInsert) {
-    for (int i = 0; i < TIMELINE_NUM_VISIBLE_ITEMS; i++) {
+    for (int i = 0; i < timeline_model_get_num_visible_items(); i++) {
       if (timeline_model_get_iter_state(i)->node &&
           uuid_equal(&timeline_model_get_iter_state(i)->pin.header.id, id)) {
         prv_refresh_pin(data, i);
@@ -770,13 +818,13 @@ static void prv_intro_anim_stopped(Animation *anim, bool finished, void *context
   if (data->state == TimelineAppStateDaySeparator) {
     // Hidden until the day separator hide animation stops
     timeline_layer_set_layouts_hidden(&data->timeline_layer, true);
-#if ANIMATION_DOT
-    timeline_layer_unfold_day_sep(&data->timeline_layer);
-#elif ANIMATION_SLIDE
-    timeline_layer_slide_day_sep(&data->timeline_layer);
-#endif
+    if (prv_use_dot_animations()) {
+      timeline_layer_unfold_day_sep(&data->timeline_layer);
+    } else {
+      timeline_layer_slide_day_sep(&data->timeline_layer);
+    }
     prv_set_day_sep_timer(data);
-  } else {
+  } else if (!prv_is_classic_ui()) {
     GPoint direction = GPoint(0, -1);
     Animation *layer_bounce =
         timeline_layer_create_bounce_back_animation(&data->timeline_layer, direction);
@@ -784,6 +832,21 @@ static void prv_intro_anim_stopped(Animation *anim, bool finished, void *context
     animation_schedule(layer_bounce);
   }
 }
+
+#ifdef CONFIG_CLASSIC_UI
+static Animation *prv_create_classic_intro(TimelineAppData *data) {
+  TimelineLayer *timeline_layer = &data->timeline_layer;
+  const bool from_peek = (timeline_layer->classic_view.phase == TimelineClassicPhase_Peek);
+  timeline_layer_show_current_day_layouts(timeline_layer);
+  Animation *land = prv_create_classic_land(data, from_peek);
+  TimelineLayout *layout = timeline_layer_get_current_layout(timeline_layer);
+  if (from_peek && layout) {
+    // The peek layer's icon takes its place until the end of the intro
+    layer_set_hidden((Layer *)&layout->icon_layer, true);
+  }
+  return land;
+}
+#endif
 
 static Animation *prv_create_intro_animation(TimelineAppData *data, uint32_t duration,
                                              bool was_mini_peek) {
@@ -817,7 +880,6 @@ static Animation *prv_create_intro_animation(TimelineAppData *data, uint32_t dur
   return animation_spawn_create(peek_out, sidebar_slide, speed_lines, nullptr);
 }
 
-#if ANIMATION_SLIDE
 static void prv_play_peek_in(TimelineAppData *data) {
   // Skip the first frame since the icon is offscreen
   const int num_frames_skip = 1;
@@ -831,7 +893,6 @@ static void prv_play_peek_in(TimelineAppData *data) {
   animation_schedule(animation);
   animation_set_elapsed(animation, num_frames_skip * ANIMATION_TARGET_FRAME_INTERVAL_MS);
 }
-#endif
 
 static void prv_scale_peek_to_first_pin_icon(TimelineAppData *data, uint32_t duration,
                                              bool was_mini_peek) {
@@ -845,17 +906,19 @@ static void prv_scale_peek_to_first_pin_icon(TimelineAppData *data, uint32_t dur
   layer_get_global_frame((Layer *)first_timeline_layout, &frame);
   GRect icon_to;
   timeline_layout_get_icon_frame(&frame, data->timeline_layer.scroll_direction, &icon_to);
+  if (prv_is_classic_ui()) {
+    timeline_layer_get_icon_frame(&data->timeline_layer, TIMELINE_LAYER_FIRST_VISIBLE_LAYOUT,
+                                  &icon_to);
+  }
   const bool align_in_frame = true;
   PeekLayer *peek_layer = &data->peek_layer;
   peek_layer_set_scale_to_image(peek_layer, &first_timeline_layout->icon_info,
                                 TimelineResourceSizeTiny, icon_to, align_in_frame);
 
-#if ANIMATION_SLIDE
-  if (was_mini_peek) {
+  if (was_mini_peek && !prv_use_dot_animations()) {
     prv_play_peek_in(data);
     return;
   }
-#endif
 
   peek_layer_set_duration(peek_layer, duration);
   peek_layer_play(peek_layer);
@@ -875,14 +938,31 @@ static void prv_intro_timer_callback(void *context) {
   }
 
   // hide the peek text
-  PeekLayer *peek_layer = &data->peek_layer;
-  peek_layer_clear_fields(peek_layer);
+  peek_layer_clear_fields(&data->peek_layer);
 
   animation_unschedule(data->current_animation);
 
-  const uint32_t duration =
-      was_mini_peek ? interpolate_moook_in_duration() : TIMELINE_SLIDE_ANIMATION_MS;
-  Animation *intro = prv_create_intro_animation(data, duration, was_mini_peek);
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic_ui() && timeline_model_is_empty()) {
+    // The only event was deleted in the meantime: go straight to "No events"
+    data->current_animation = nullptr;
+    prv_intro_anim_stopped(nullptr, true /* finished */, data);
+    return;
+  }
+#endif
+
+  uint32_t duration = was_mini_peek ? interpolate_moook_in_duration() : TIMELINE_SLIDE_ANIMATION_MS;
+  Animation *intro = nullptr;
+#ifdef CONFIG_CLASSIC_UI
+  // The day separator comes before the list
+  if (prv_is_classic_ui() && (data->state == TimelineAppStateHidePeek)) {
+    duration = CLASSIC_ICON_LAND_MS;
+    intro = prv_create_classic_intro(data);
+  }
+#endif
+  if (!intro) {
+    intro = prv_create_intro_animation(data, duration, was_mini_peek);
+  }
   animation_set_handlers(intro,
                          (AnimationHandlers){
                            .started = prv_intro_or_exit_anim_started,
@@ -908,26 +988,43 @@ static void prv_peek_did_focus_handler(void *in_focus, void *context) {
   TimelineAppData *data = context;
   pbl_wire_unsubscribe(&data->focus_subscriber);
 
-#if ANIMATION_DOT
-  peek_layer_play(&data->peek_layer);
-#elif ANIMATION_SLIDE
-  prv_play_peek_in(data);
+  uint32_t show_time_ms = PEEK_SHOW_TIME_MS;
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic_ui()) {
+    show_time_ms = PEEK_SHOW_TIME_CLASSIC_MS;
+    if (data->state == TimelineAppStatePeek) {
+      data->current_animation = timeline_classic_create_peek_animation(&data->timeline_layer);
+      animation_schedule(data->current_animation);
+    }
+  }
 #endif
+  if (prv_use_dot_animations()) {
+    peek_layer_play(&data->peek_layer);
+  } else {
+    prv_play_peek_in(data);
+  }
 
   if (data->state == TimelineAppStateNoEvents) {
     window_set_click_config_provider_with_context(&data->timeline_window, prv_click_config_provider,
                                                   data);
   } else if (data->state == TimelineAppStatePeek && data->intro_timer_id == nullptr) {
-    data->intro_timer_id = app_timer_register(PEEK_SHOW_TIME_MS, prv_intro_timer_callback, data);
+    data->intro_timer_id = app_timer_register(show_time_ms, prv_intro_timer_callback, data);
   }
 }
 
 static void prv_setup_peek_animation(TimelineAppData *data, TimelineResourceInfo *timeline_res,
                                      bool use_pin) {
   PeekLayer *peek_layer = &data->peek_layer;
-#if ANIMATION_DOT
-  peek_layer_set_icon(peek_layer, timeline_res);
-#elif ANIMATION_SLIDE
+  if (prv_use_dot_animations()) {
+    GRect dot_frame = GRectZero;
+    if (prv_is_classic_ui()) {
+      // The dot is in the center of the screen, unlike the icon
+      prv_get_icon_animation_frame(data, &dot_frame, use_pin, false /* shift_offscreen */);
+    }
+    peek_layer_set_icon_with_size(peek_layer, timeline_res, TimelineResourceSizeLarge, dot_frame);
+    return;
+  }
+
   GRect icon_from;
   GRect icon_to;
   const bool shift_offscreen_from = true;
@@ -937,7 +1034,6 @@ static void prv_setup_peek_animation(TimelineAppData *data, TimelineResourceInfo
   peek_layer_set_icon_with_size(peek_layer, timeline_res, TimelineResourceSizeLarge, icon_from);
   peek_layer_set_scale_to(peek_layer, icon_to);
   peek_layer_set_fields_hidden(peek_layer, true);
-#endif
 }
 
 PBL_T_STATIC void prv_setup_no_events_peek(TimelineAppData *data) {
@@ -978,7 +1074,8 @@ static void prv_setup_first_pin_peek(TimelineAppData *data) {
   // set the text
   char number_buffer[TIME_STRING_REQUIRED_LENGTH] = {}; // "11"
   char word_buffer[TIME_STRING_REQUIRED_LENGTH] = {};   // "min to"
-  if (!is_mini_peek) {
+  // The list of the classic interface shows the text
+  if (!is_mini_peek && !prv_is_classic_ui()) {
     clock_get_event_relative_time_string(number_buffer, sizeof(number_buffer), word_buffer,
                                          sizeof(word_buffer), first_pin->header.timestamp,
                                          first_pin->header.duration, state->current_day,
@@ -998,6 +1095,11 @@ static void prv_setup_first_pin_peek(TimelineAppData *data) {
     const bool use_pin = false;
     prv_setup_peek_animation(data, &first_timeline_layout->icon_info, use_pin);
   }
+}
+
+//! Whether to first show how far away the next event is, like firmware 3.x did
+static bool prv_should_peek_first_pin(TimelineAppData *data) {
+  return prv_is_classic_ui() && !data->launch_into_deep_pin && !data->launch_into_card;
 }
 
 static void PBL_NOINLINE prv_setup_peek(TimelineAppData *data) {
@@ -1022,19 +1124,26 @@ static void PBL_NOINLINE prv_setup_peek(TimelineAppData *data) {
     data->day_sep_displayed_on_start = true;
 
     layer_set_hidden((Layer *)&data->peek_layer, true);
-#if ANIMATION_DOT
-    timeline_layer_set_day_sep_frame(&data->timeline_layer, &data->timeline_layer.layer.frame);
-#elif ANIMATION_SLIDE
-    GRect frame;
-    layer_get_frame(&data->timeline_layer.day_separator.layer, &frame);
-    const bool is_future = (s_app_data->timeline_model.direction == TimelineIterDirectionFuture);
-    frame.origin.y += is_future ? PBL_DISPLAY_HEIGHT : -PBL_DISPLAY_HEIGHT;
-    timeline_layer_set_day_sep_frame(&data->timeline_layer, &frame);
-#endif
+    if (prv_use_dot_animations()) {
+      timeline_layer_set_day_sep_frame(&data->timeline_layer, &data->timeline_layer.layer.frame);
+    } else {
+      GRect frame;
+      layer_get_frame(&data->timeline_layer.day_separator.layer, &frame);
+      const bool is_future = (s_app_data->timeline_model.direction == TimelineIterDirectionFuture);
+      frame.origin.y += is_future ? PBL_DISPLAY_HEIGHT : -PBL_DISPLAY_HEIGHT;
+      timeline_layer_set_day_sep_frame(&data->timeline_layer, &frame);
+    }
     focus_handler = prv_open_did_focus_handler;
+  } else if (prv_should_peek_first_pin(data) && prv_set_state(data, TimelineAppStatePeek)) {
+    prv_setup_first_pin_peek(data);
+    focus_handler = prv_peek_did_focus_handler;
   } else if (prv_set_state(data, TimelineAppStateHidePeek)) {
     // setup mini-peek where the icon animates directly into the pin position
     prv_setup_first_pin_peek(data);
+    if (prv_is_classic_ui()) {
+      // Only the list: the dot of the peek layer would stay on top of it
+      layer_set_hidden((Layer *)&data->peek_layer, true);
+    }
     focus_handler = prv_open_did_focus_handler;
   }
 
@@ -1061,9 +1170,19 @@ PBL_T_STATIC void prv_init_peek_layer(TimelineAppData *data) {
   Window *window = &data->timeline_window;
   PeekLayer *peek_layer = &data->peek_layer;
   const TimelineAppStyle *style = prv_get_style();
-  const GRect frame = {.origin.y = style->peek_offset_y, .size = window->layer.bounds.size};
+  GRect frame = {.origin.y = style->peek_offset_y, .size = window->layer.bounds.size};
+  int16_t icon_offset_y = style->peek_icon_offset_y;
+  if (prv_is_classic_ui() && !timeline_model_is_empty()) {
+    // The text is below the icon in the future, and above it in the past
+    const bool is_past = (data->timeline_model.direction == TimelineIterDirectionPast);
+    frame.origin.y = 0;
+    icon_offset_y = is_past ? 14 : -18;
+  }
   peek_layer_init(peek_layer, &frame);
-  peek_layer_set_icon_offset_y(peek_layer, style->peek_icon_offset_y);
+  peek_layer_set_icon_offset_y(peek_layer, icon_offset_y);
+  if (prv_is_classic_ui()) {
+    peek_layer_set_dot_color(peek_layer, GColorBlack);
+  }
   peek_layer_set_frame(peek_layer, &frame);
   peek_layer_set_background_color(peek_layer, GColorClear);
   layer_add_child(&window->layer, &peek_layer->layer);
@@ -1078,13 +1197,17 @@ static void prv_timeline_window_load(Window *window) {
     scroll_direction = TimelineScrollDirectionDown;
   }
 
-  window_set_background_color(window, GColorWhite);
-
   // timeline layer
   timeline_layer_init(timeline_layer, &window->layer.bounds, scroll_direction);
   timeline_layer_set_sidebar_color(
       timeline_layer, PBL_IF_COLOR_ELSE(prv_get_sidebar_color(s_app_data), GColorLightGray));
   timeline_layer_set_layouts_hidden(timeline_layer, true); // hide until the peek is over
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic_ui()) {
+    timeline_classic_set_phase(timeline_layer, TimelineClassicPhase_Hidden);
+  }
+#endif
+  window_set_background_color(window, prv_get_list_bg_color(s_app_data));
   layer_set_hidden((Layer *)&timeline_layer->day_separator, true);
   layer_add_child(&window->layer, (Layer *)timeline_layer);
 
@@ -1121,10 +1244,13 @@ static void prv_back_from_card_stopped(Animation *animation, bool finished, void
     return;
   }
 
-  window_set_background_color(&data->timeline_window, GColorWhite);
+  window_set_background_color(&data->timeline_window, prv_get_list_bg_color(data));
 
   data->current_animation = nullptr;
   prv_update_timeline_layer(data);
+  if (prv_is_classic_ui()) {
+    return;
+  }
 
   Animation *layer_bounce =
       timeline_layer_create_bounce_back_animation(&data->timeline_layer, GPoint(1, 0));
@@ -1155,8 +1281,12 @@ Animation *timeline_animate_back_from_card(void) {
 
   animation_unschedule(data->current_animation);
 
-  timeline_layer_set_layouts_hidden(&data->timeline_layer, true);
-  window_set_background_color(&data->timeline_window, GColorWhite);
+  if (prv_is_classic_ui()) {
+    timeline_layer_show_current_day_layouts(&data->timeline_layer);
+  } else {
+    timeline_layer_set_layouts_hidden(&data->timeline_layer, true);
+  }
+  window_set_background_color(&data->timeline_window, prv_get_list_bg_color(data));
 
   TimelineLayout *pin_timeline_layout = timeline_layer_get_current_layout(&data->timeline_layer);
   if (pin_timeline_layout) {
@@ -1195,6 +1325,12 @@ static bool PBL_NOINLINE prv_setup_timeline_app(void) {
   TimelineAppData *data = app_malloc_check(sizeof(TimelineAppData));
   s_app_data = data;
   *data = (TimelineAppData){};
+#ifdef CONFIG_CLASSIC_UI
+  s_is_classic_ui = shell_prefs_get_classic_ui_enabled();
+  if (s_is_classic_ui) {
+    data->timeline_model.num_visible_items = TIMELINE_NUM_VISIBLE_ITEMS_CLASSIC;
+  }
+#endif
 
   data->blob_db_subscriber = (struct pbl_wire_subscriber){
     .chan = &blob_db_chan,
@@ -1262,6 +1398,8 @@ static bool PBL_NOINLINE prv_setup_timeline_app(void) {
     }
   }
 
+  data->launch_into_card = launch_into_pin && !args->stay_in_list_view;
+
   Window *window = &data->timeline_window;
   window_init(window, WINDOW_NAME("Timeline"));
   window_set_user_data(window, data);
@@ -1272,7 +1410,7 @@ static bool PBL_NOINLINE prv_setup_timeline_app(void) {
                                        .unload = prv_timeline_window_unload
                                      });
 
-  return (launch_into_pin && !(args && args->stay_in_list_view));
+  return data->launch_into_card;
 }
 
 PBL_T_STATIC void PBL_NOINLINE prv_init(void) {
@@ -1284,7 +1422,9 @@ PBL_T_STATIC void PBL_NOINLINE prv_init(void) {
     prv_push_pin_window(s_app_data, timeline_model_get_current_state(), false /* animated */);
   }
 
-  if (!timeline_model_is_empty()) {
+  // The sidebar covers the whole screen until the intro if that follows a dot
+  const bool is_sidebar_full = prv_is_classic_ui() && !do_push_pin_window;
+  if (!timeline_model_is_empty() && !is_sidebar_full) {
     timeline_layer_set_sidebar_width(&s_app_data->timeline_layer,
                                      timeline_layer_get_ideal_sidebar_width());
   }

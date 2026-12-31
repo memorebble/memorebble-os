@@ -12,7 +12,7 @@
 #include <pebble/services/timeline/timeline_layout.h>
 #include <pebble/services/timeline/timeline_layout_animations.h>
 
-#define TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER (TIMELINE_NUM_VISIBLE_ITEMS + 2)
+#define TIMELINE_MAX_ITEMS_IN_TIMELINE_LAYER (TIMELINE_MAX_VISIBLE_ITEMS + 2)
 
 #define TIMELINE_LAYER_FIRST_VISIBLE_LAYOUT 1
 
@@ -45,16 +45,32 @@ typedef struct {
   void *timeline_layer;         // Necessary for the layer update proc to access the TimelineLayer
 } RelationshipBarLayer;
 
+//! What the list of the classic interface is showing
+typedef enum {
+  TimelineClassicPhase_Hidden,
+  TimelineClassicPhase_Peek, //!< How far away the first event is
+  TimelineClassicPhase_Land, //!< The list comes in
+  TimelineClassicPhase_List, //!< The list at rest
+  TimelineClassicPhase_ScrollNext,
+  TimelineClassicPhase_ScrollPrev,
+} TimelineClassicPhase;
+
+typedef struct {
+  TimelineClassicPhase phase;
+  int16_t elapsed_ms;
+  bool from_peek; //!< Whether the list comes in after a peek
+} TimelineClassicView;
+
 // The timeline layer is the view(controller, sort of) for the timeline -- it uses
-// TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER layout layers, timeline layouts and view slots
-// layouts[1] is the first item shown, layouts[0] and layouts[TIMELINE_NUM_VISIBLE_ITEMS + 1]
+// up to TIMELINE_MAX_ITEMS_IN_TIMELINE_LAYER layout layers, timeline layouts and view slots
+// layouts[1] is the first item shown, layouts[0] and the one after the visible items
 // should be NULL most of the time and are used to animate out layers
 
 typedef struct {
   Layer layer;
   Layer layouts_layer;
-  TimelineLayout *layouts[TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER];
-  TimelineLayoutInfo *layouts_info[TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER];
+  TimelineLayout *layouts[TIMELINE_MAX_ITEMS_IN_TIMELINE_LAYER];
+  TimelineLayoutInfo *layouts_info[TIMELINE_MAX_ITEMS_IN_TIMELINE_LAYER];
   TimelineScrollDirection scroll_direction;
   int16_t sidebar_width;
   GColor sidebar_color;
@@ -65,6 +81,8 @@ typedef struct {
   Animation *animation;
   RelationshipBarLayer relbar_layer;
   bool animating_intro_or_exit;
+  bool is_classic; //!< Uses the list of the classic interface, see classic.h
+  TimelineClassicView classic_view;
 } TimelineLayer;
 
 void timeline_layer_reset(TimelineLayer *layer);
@@ -147,6 +165,9 @@ Animation *timeline_layer_create_bounce_back_animation(TimelineLayer *layer, GPo
 
 //! Sets whether the layout layers are hidden or not
 void timeline_layer_set_layouts_hidden(TimelineLayer *layer, bool hidden);
+
+//! Shows the layouts again, except for those of another day
+void timeline_layer_show_current_day_layouts(TimelineLayer *layer);
 
 //! Get the current timeline layout
 TimelineLayout *timeline_layer_get_current_layout(TimelineLayer *timeline_layer);

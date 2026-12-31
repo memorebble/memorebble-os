@@ -7,6 +7,7 @@
 #include <pebble/applib/app.h>
 #include <pebble/applib/app_focus_service.h>
 #include <pebble/applib/app_malloc.h>
+#include <pebble/apps/system/launcher/default/cards.h>
 #include <pebble/apps/system/launcher/default/launcher.h>
 #include <pebble/apps/system/launcher/default/menu_layer.h>
 #include <pebble/process_management/app_manager.h>
@@ -80,6 +81,17 @@ static uint16_t prv_transform_index(AppMenuDataSource *data_source, uint16_t ori
 #endif
 }
 
+void launcher_app_data_source_init(AppMenuDataSource *data_source, AppMenuDataSourceFunc changed,
+                                   void *context) {
+  app_menu_data_source_init(data_source,
+                            &(AppMenuDataSourceCallbacks){
+                              .changed = changed,
+                              .filter = prv_app_filter_callback,
+                              .transform_index = prv_transform_index,
+                            },
+                            context);
+}
+
 /////////////////////
 // Window callbacks
 
@@ -89,13 +101,7 @@ static void prv_window_load(Window *window) {
   Layer *window_root_layer = window_get_root_layer(window);
 
   AppMenuDataSource *data_source = &data->app_menu_data_source;
-  app_menu_data_source_init(data_source,
-                            &(AppMenuDataSourceCallbacks){
-                              .changed = prv_data_changed,
-                              .filter = prv_app_filter_callback,
-                              .transform_index = prv_transform_index,
-                            },
-                            data);
+  launcher_app_data_source_init(data_source, prv_data_changed, data);
 
   LauncherMenuLayer *launcher_menu_layer = &data->launcher_menu_layer;
   launcher_menu_layer_init(launcher_menu_layer, data_source);
@@ -107,6 +113,16 @@ static void prv_window_load(Window *window) {
     launcher_menu_layer_set_selection_state(launcher_menu_layer,
                                             &s_launcher_app_persisted_data.selection_state);
   }
+
+#ifdef CONFIG_CLASSIC_UI
+  // The card menu may have opened the app that is closing: the compositor needs a row to move
+  if (!s_launcher_app_persisted_data.valid) {
+    launcher_menu_layer_get_selection_vertical_range(
+        launcher_menu_layer, &s_launcher_app_persisted_data.draw_state.selection_vertical_range);
+    s_launcher_app_persisted_data.draw_state.selection_background_color =
+        shell_prefs_get_theme_highlight_color();
+  }
+#endif
 
   app_focus_service_subscribe_handlers((AppFocusHandlers){
     .did_focus = prv_did_focus,
@@ -164,6 +180,14 @@ static void prv_launcher_menu_window_push(void) {
   app_window_stack_push(window, animated);
 }
 
+#ifdef CONFIG_CLASSIC_UI
+static bool s_shows_cards;
+
+bool launcher_shows_cards(void) {
+  return s_shows_cards;
+}
+#endif
+
 static void prv_main(void) {
   const LauncherMenuArgs *args = (const LauncherMenuArgs *)app_manager_get_task_context()->args;
   // Reset the selection state of the launcher if we're visiting it for the first time or if
@@ -174,7 +198,15 @@ static void prv_main(void) {
     }
   }
 
-  prv_launcher_menu_window_push();
+#ifdef CONFIG_CLASSIC_UI
+  s_shows_cards = shell_prefs_get_classic_ui_enabled();
+  if (s_shows_cards) {
+    launcher_cards_window_push(args && args->reset_scroll);
+  } else
+#endif
+  {
+    prv_launcher_menu_window_push();
+  }
 
   app_idle_timeout_start(APP_IDLE_TIMEOUT_LAUNCHER_MS);
 

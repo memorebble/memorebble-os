@@ -3,11 +3,13 @@
 
 #include <pbl/kernel/malloc.h>
 
+#include <pebble/apps/system/launcher/default/launcher.h>
 #include <pebble/apps/system_app_ids.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/process_management/app_install_types.h>
 #include <pebble/process_management/app_manager.h>
 #include <pebble/services/compositor/compositor_transitions.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/shell/system_shell.h>
 #include <pebble/shell/system_theme.h>
 
@@ -60,11 +62,32 @@ static const CompositorTransition *prv_get_action_compositor_animation(
                           nullptr);
 }
 
+#ifdef CONFIG_CLASSIC_UI
+//! The setting may have changed while the launcher was open
+static bool prv_has_launcher_cards(bool launcher_is_destination) {
+  return launcher_is_destination ? shell_prefs_get_classic_ui_enabled() : launcher_shows_cards();
+}
+#endif
+
+static const CompositorTransition *prv_get_watchface_launcher_compositor_animation(
+    CompositorTransitionDirection direction) {
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_has_launcher_cards(direction == CompositorTransitionDirectionRight)) {
+    return compositor_dot_fold_transition_launcher_get(direction ==
+                                                       CompositorTransitionDirectionRight);
+  }
+#endif
+  return prv_get_watchface_compositor_animation(direction);
+}
+
 const CompositorTransition *shell_get_watchface_compositor_animation(
     bool watchface_is_destination) {
   const CompositorTransitionDirection direction = watchface_is_destination
                                                       ? CompositorTransitionDirectionLeft
                                                       : CompositorTransitionDirectionRight;
+  if (app_manager_get_current_app_id() == APP_ID_LAUNCHER_MENU) {
+    return prv_get_watchface_launcher_compositor_animation(direction);
+  }
   return prv_get_watchface_compositor_animation(direction);
 }
 
@@ -72,6 +95,11 @@ static const CompositorTransition *prv_app_launcher_transition_animation(
     CompositorTransitionDirection direction) {
 #if PBL_RECT
   const bool app_is_destination = (direction == CompositorTransitionDirectionRight);
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_has_launcher_cards(!app_is_destination)) {
+    return compositor_fold_transition_get(app_is_destination);
+  }
+#endif
   return compositor_launcher_app_transition_get(app_is_destination);
 #else
   return compositor_port_hole_transition_app_get(direction);
@@ -86,7 +114,7 @@ const CompositorTransition *shell_get_close_compositor_animation(AppInstallId cu
   if (app_install_get_entry_for_install_id(next_app_id, app_entry) &&
       app_install_entry_is_watchface(app_entry)) {
     if (current_app_id == APP_ID_LAUNCHER_MENU) {
-      res = prv_get_watchface_compositor_animation(CompositorTransitionDirectionLeft);
+      res = prv_get_watchface_launcher_compositor_animation(CompositorTransitionDirectionLeft);
       goto done;
     } else if (current_app_id == APP_ID_HEALTH_APP) {
       res = prv_get_health_compositor_animation(prv_health_close_direction());
@@ -118,7 +146,7 @@ const CompositorTransition *shell_get_open_compositor_animation(AppInstallId cur
   if (app_install_get_entry_for_install_id(current_app_id, app_entry)) {
     if (app_install_entry_is_watchface(app_entry)) {
       if (next_app_id == APP_ID_LAUNCHER_MENU) {
-        res = prv_get_watchface_compositor_animation(CompositorTransitionDirectionRight);
+        res = prv_get_watchface_launcher_compositor_animation(CompositorTransitionDirectionRight);
         goto done;
       } else if (next_app_id == APP_ID_HEALTH_APP) {
         res = prv_health_open_transition(config);

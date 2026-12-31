@@ -48,6 +48,14 @@ const char *weather_type_get_phrase(WeatherType weather_type);
 GColor weather_type_get_bg_color(WeatherType weather_type);
 
 /**
+ * @brief Get the color of text on the background color of a weather type.
+ *
+ * @param weather_type Weather type.
+ * @return Text color.
+ */
+GColor weather_type_get_text_color(WeatherType weather_type);
+
+/**
  * @brief Get the timeline icon for a weather type.
  *
  * @param weather_type Weather type.

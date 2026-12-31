@@ -1,29 +1,72 @@
 <p align="center">
-  <img src="docs/_static/images/logo.svg" alt="PebbleOS" width="320">
+  <img src="docs/_static/images/memorebble.svg" alt="" width="112">
+</p>
+
+<h1 align="center">Memorebble</h1>
+
+<p align="center">
+  The colour timeline, big app cards and paper folds, back on the Pebble Time 2.
 </p>
 
 <p align="center">
-  <a href="https://github.com/coredevices/PebbleOS/actions/workflows/build-firmware.yml?query=branch%3Amain"><img src="https://github.com/coredevices/PebbleOS/actions/workflows/build-firmware.yml/badge.svg?branch=main"></a>
-  <a href="https://pebbleos.readthedocs.io/latest"><img src="https://readthedocs.org/projects/pebbleos/badge/?version=latest&style=flat"></a>
-  <a href="https://forum.repebble.com/"><img src="https://img.shields.io/discourse/posts?server=https%3A%2F%2Fforum.repebble.com&label=forum"></a>
+  <img src="docs/_static/images/memorebble-cards.webp" alt="App cards moving and an app opening on the watch" width="200">
+  &nbsp;&nbsp;
+  <img src="docs/_static/images/memorebble-timeline.webp" alt="The timeline unfolding on the watch" width="200">
 </p>
 
-## Resources
+Memorebble is an unofficial version of [PebbleOS](https://github.com/coredevices/PebbleOS). It isn't
+connected with Pebble or Core Devices.
 
-Here's a quick summary of resources to help you find your way around:
+## What it adds
 
-### Getting Started
+- **App cards:** one large card for each app, with its colour, icon and name.
+- **Colour timeline:** the next event unfolds on a full page of colour.
+- **Paper folds:** apps, the menu and the watchface fold into each other.
+- **Themes:** pick Kickstarter or Classic 3.x, a menu size and an accent colour. The standard
+  PebbleOS look is still there. All of it is in Settings, Themes.
 
-- 📖 [Documentation](https://pebbleos.readthedocs.io/latest)
-- 🚀 [Quickstart](https://pebbleos.readthedocs.io/latest/getting_started/index.html)
+## Install
 
-### Code and Development
+> [!WARNING]
+> This is unofficial firmware, only for the first hardware version (pvt) of the Pebble Time 2.
+> Installing it is at your own risk. Never install it on another watch.
 
-- ⌚ [Source Code Repository](https://github.com/coredevices/PebbleOS)
-- 🐛 [Issue Tracker](https://github.com/coredevices/PebbleOS/issues)
-- 🤝 [Contribution Guide](CONTRIBUTING.md)
+1. Keep the [official firmware file](https://github.com/coredevices/PebbleOS/releases) for your watch
+   on your phone, so you can go back.
+2. Get the file from [Releases](https://github.com/memorebble/memorebble/releases), or use the
+   [Memorebble Updater](https://github.com/memorebble/updater) for Android.
+3. Without the Updater: in the Pebble app, turn on **Show debug options** in Settings. Then tap your
+   watch on the Devices tab, **Firmware Update Debug**, **Sideload FW**, and pick the file.
 
-### Community and Support
+If the watch doesn't start, hold Back, Select and Up for about five seconds to open recovery. Then
+install the official firmware from the Pebble app.
 
-- 💬 [Discord](https://discordapp.com/invite/aRUAYFN)
-- 👥 [Discussions](https://github.com/coredevices/PebbleOS/discussions)
+## Build
+
+Set up your computer as in the
+[PebbleOS guide](https://pebbleos.readthedocs.io/latest/getting_started/index.html), then:
+
+    pbl configure --board obelix@pvt pebble/apps/normal
+    pbl build
+
+To try it without a watch, see the
+[emulator guide](https://pebbleos.readthedocs.io/latest/development/emulation/emulator.html).
+
+## Where things are
+
+The changes to PebbleOS are one commit on top of it, so they are easy to compare. Most of them are
+behind the `CLASSIC_UI` option:
+
+- `pebble/apps/normal/system/launcher/default/cards.c`: the app cards
+- `pebble/apps/normal/system/timeline/classic.c`: the timeline
+- `pebble/apps/common/services/compositor/default/compositor_fold_transitions.c`: the folds
+- `pebble/apps/normal/system/settings/themes.c`: the settings
+
+## Problems and ideas
+
+Report problems with Memorebble to memorebble@gmail.com, not to the PebbleOS project.
+
+## Licence
+
+Memorebble has the same licences as PebbleOS, see [LICENSE](LICENSE). Pebble is a trademark of its
+owner.

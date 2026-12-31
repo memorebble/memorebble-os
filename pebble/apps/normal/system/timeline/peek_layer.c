@@ -43,7 +43,9 @@ static void prv_update_proc(Layer *layer, GContext *ctx) {
   }
 
   if (peek_layer->show_dot) {
-    graphics_context_set_fill_color(ctx, system_theme_get_fg_color());
+    graphics_context_set_fill_color(ctx, gcolor_is_invisible(peek_layer->dot_color)
+                                             ? system_theme_get_fg_color()
+                                             : peek_layer->dot_color);
     GRect dot_rect = {.size = {peek_layer->dot_diameter, peek_layer->dot_diameter}};
     grect_align(&dot_rect, &peek_layer->layer.bounds, GAlignCenter, false /* clip */);
     graphics_fill_radial(ctx, dot_rect, GOvalScaleModeFitCircle, peek_layer->dot_diameter, 0,
@@ -110,6 +112,7 @@ void peek_layer_init(PeekLayer *peek_layer, const GRect *frame) {
     .icon_offset_y = PEEK_LAYER_ICON_OFFSET_Y,
     .subtitle_margin = PEEK_LAYER_SUBTITLE_MARGIN,
     .dot_diameter = 9,
+    .dot_color = GColorClear,
   };
   // peek layer
   layer_init(&peek_layer->layer, frame);
@@ -221,6 +224,9 @@ void peek_layer_set_icon_with_size_invert(PeekLayer *peek_layer,
 
   layer_set_hidden((Layer *)&peek_layer->kino_layer, true);
   peek_layer->show_dot = prv_is_dot_size(icon_from.size);
+  // Bitmaps have no transform that keeps the frame. They replace a dot in the center.
+  const bool is_bitmap = !kino_reel_get_gdraw_command_list(kino_reel);
+  peek_layer->bitmap_from = (is_bitmap && !peek_layer->show_dot) ? icon_from : GRectZero;
   if (peek_layer->show_dot) {
     kino_reel_unfold_set_start_as_dot(kino_reel, peek_layer->dot_diameter / 2);
   }
@@ -246,7 +252,12 @@ void peek_layer_set_icon_with_invert(PeekLayer *peek_layer,
 //! This is called after both the scale to and the PDCS is complete
 static void prv_scale_to_did_stop(KinoLayer *kino_layer, bool finished, void *context) {
   PeekLayer *peek_layer = context;
-  GRect icon_to = kino_reel_transform_get_to_frame(kino_layer_get_reel(&peek_layer->kino_layer));
+  KinoReel *reel = kino_layer_get_reel(&peek_layer->kino_layer);
+  GRect icon_to = kino_reel_transform_get_to_frame(reel);
+  if (prv_is_dot_size(icon_to.size) && !kino_reel_get_gdraw_command_list(reel)) {
+    // Bitmaps cannot shrink to a dot, replace them with it
+    layer_set_hidden((Layer *)&peek_layer->kino_layer, true);
+  }
   // A visible kino layer keeps rendering its end-as-dot frame at the screen center; drawing the
   // static dot too shows a second dot when the layer origin is offset (e.g. peek_offset_y)
   peek_layer->show_dot =
@@ -269,6 +280,9 @@ void peek_layer_set_scale_to_image(PeekLayer *peek_layer, const TimelineResource
   if (prev_reel) {
     icon_from = kino_reel_get_elapsed(prev_reel) ? kino_reel_transform_get_to_frame(prev_reel)
                                                  : kino_reel_transform_get_from_frame(prev_reel);
+    if (grect_equal(&icon_from, &GRectZero)) {
+      icon_from = peek_layer->bitmap_from;
+    }
   }
   kino_layer_set_reel(&peek_layer->kino_layer, nullptr, false);
 
@@ -422,6 +436,10 @@ void peek_layer_set_subtitle_font(PeekLayer *peek_layer, GFont font, int16_t mar
 
 void peek_layer_set_dot_diameter(PeekLayer *peek_layer, uint8_t dot_diameter) {
   peek_layer->dot_diameter = dot_diameter;
+}
+
+void peek_layer_set_dot_color(PeekLayer *peek_layer, GColor color) {
+  peek_layer->dot_color = color;
 }
 
 void peek_layer_set_icon_offset_y(PeekLayer *peek_layer, int16_t icon_offset_y) {

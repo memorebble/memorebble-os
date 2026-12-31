@@ -4,6 +4,7 @@
 #pragma once
 
 #include <pebble/services/compositor/default/compositor_dot_transitions.h>
+#include <pebble/services/compositor/default/compositor_fold_transitions.h>
 #include <pebble/services/compositor/default/compositor_launcher_app_transitions.h>
 #include <pebble/services/compositor/default/compositor_shutter_transitions.h>
 #include <pebble/services/compositor/default/compositor_slide_transitions.h>

@@ -1482,6 +1482,14 @@ static void prv_layout_did_appear_handler(SwapLayer *swap_layer, LayoutLayer *la
   }
 }
 
+static void prv_action_button_update_proc(Layer *action_button_layer, GContext *ctx) {
+  // The button is halfway down the window
+  const SwapLayer *swap_layer = &s_notification_window_data.swap_layer;
+  const LayoutLayer *layout = swap_layer_get_layout_at(
+      swap_layer, action_button_layer->bounds.size.h / 2 - swap_layer->layer.frame.origin.y);
+  action_button_draw(ctx, action_button_layer, notification_layout_get_card_fg_color(layout));
+}
+
 #if PBL_COLOR
 static void prv_update_colors_handler(SwapLayer *swap_layer, GColor bg_color,
                                       bool status_bar_filled, void *context) {
@@ -1640,7 +1648,7 @@ static void prv_init_notification_window(bool is_modal, bool allow_dismiss_all) 
 
   // bubble on right for action button
   layer_init(&data->action_button_layer, &data->window.layer.bounds);
-  data->action_button_layer.update_proc = action_button_update_proc;
+  data->action_button_layer.update_proc = prv_action_button_update_proc;
   layer_add_child(root_layer, &data->action_button_layer);
 #ifdef CONFIG_TOUCH
   layer_set_contains_point_override(&data->action_button_layer,

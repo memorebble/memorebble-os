@@ -17,6 +17,7 @@ on:
 
 jobs:
   linkcheck:
+    if: ${{ github.repository == 'coredevices/PebbleOS' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout

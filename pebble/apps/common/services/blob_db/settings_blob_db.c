@@ -79,6 +79,10 @@ static const char *s_syncable_settings[] = {
 #ifdef CONFIG_APP_SCALING
   "legacyAppRenderMode",
 #endif
+#ifdef CONFIG_CLASSIC_UI
+  "interface",
+  "menuSize",
+#endif
 #ifdef CONFIG_BACKLIGHT_HAS_COLOR
   "lightColor",
   "lightColorDayNightEnabled",

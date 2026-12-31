@@ -259,6 +259,25 @@ static const TimelineResourceId REMINDER_FALLBACK_ICON = TIMELINE_RESOURCE_NOTIF
 #define NOTIFICATION_IMAGE_MAX_ASPECT (24)
 
 /**
+ * @brief Whether cards are filled with the color of their app, instead of only their banner.
+ */
+bool notification_layout_is_full_color(void);
+
+/**
+ * @brief Get the color behind the text of a card.
+ *
+ * @param layout The card, or NULL for the color of the theme.
+ */
+GColor notification_layout_get_card_bg_color(const LayoutLayer *layout);
+
+/**
+ * @brief Get the color of the text of a card.
+ *
+ * @param layout The card, or NULL for the color of the theme.
+ */
+GColor notification_layout_get_card_fg_color(const LayoutLayer *layout);
+
+/**
  * @brief Create a notification layout.
  *
  * @param config Configuration; its context must be a NotificationLayoutInfo.

@@ -224,7 +224,9 @@ static void prv_draw_processed_in_global(KinoReelTransformData *data, GContext *
 
 static void prv_draw_processed_at_rect(KinoReelTransformData *data, GContext *ctx, GPoint offset,
                                        GRect rect, KinoReelProcessor *processor) {
-  if (!prv_image_size_eq_rect_size(data, rect)) {
+  KinoReel *reel = prv_get_current_reel(data);
+  GDrawCommandList *source_list = kino_reel_get_gdraw_command_list(reel);
+  if (source_list && !prv_image_size_eq_rect_size(data, rect)) {
     prv_transform_list(data);
     prv_draw_processed_in_local(data, ctx, offset, processor);
     return;
@@ -233,9 +235,10 @@ static void prv_draw_processed_at_rect(KinoReelTransformData *data, GContext *ct
   if (data->global) {
     offset = gpoint_sub(GPointZero, data->layer_frame.origin);
   }
-  offset = gpoint_add(offset, rect.origin);
-  KinoReel *reel = prv_get_current_reel(data);
-  GDrawCommandList *source_list = kino_reel_get_gdraw_command_list(reel);
+  // Bitmaps keep their size, so center them
+  const GSize size = kino_reel_get_size(reel);
+  offset =
+      gpoint_add(offset, gpoint_sub(grect_center_point(&rect), GPoint(size.w / 2, size.h / 2)));
   prv_draw_reel_or_command_list_processed(ctx, reel, source_list, offset, processor);
 }
 

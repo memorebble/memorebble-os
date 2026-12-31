@@ -19,6 +19,7 @@
 #include <pebble/services/timeline/notification_jumboji_table.h>
 #include <pebble/services/timeline/notification_layout.h>
 #include <pebble/services/timeline/timeline_resources.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/shell/system_theme.h>
 #include <pebble/ui/system_ui.h>
 #include <resource/resource_ids.auto.h>
@@ -46,6 +47,25 @@
 
 static void prv_card_render(NotificationLayout *layout, GContext *ctx, bool render);
 static const LayoutColors *prv_layout_get_colors(const LayoutLayer *layout);
+
+bool notification_layout_is_full_color(void) {
+#ifdef CONFIG_CLASSIC_UI
+  return shell_prefs_get_classic_ui_enabled();
+#else
+  return false;
+#endif
+}
+
+GColor notification_layout_get_card_bg_color(const LayoutLayer *layout) {
+  return (layout && notification_layout_is_full_color()) ? prv_layout_get_colors(layout)->bg_color
+                                                         : system_theme_get_bg_color();
+}
+
+GColor notification_layout_get_card_fg_color(const LayoutLayer *layout) {
+  return (layout && notification_layout_is_full_color())
+             ? gcolor_legible_over(prv_layout_get_colors(layout)->bg_color)
+             : system_theme_get_fg_color();
+}
 
 static time_t prv_get_parent_timestamp(TimelineItem *reminder) {
   TimelineItem pin;
@@ -1370,7 +1390,17 @@ static PBL_NOINLINE void prv_card_render_internal(NotificationLayout *layout, GC
     ctx->draw_state.clip_box.size.h = PBL_MIN(ctx->draw_state.clip_box.size.h, page_height);
 #else
     static const GRect banner_box = {.size = {PBL_DISPLAY_WIDTH, LAYOUT_BANNER_HEIGHT_RECT}};
-    graphics_fill_rect(ctx, &banner_box);
+    if (notification_layout_is_full_color()) {
+      const GRect *frame = &layout->layout.layer.frame;
+      graphics_fill_rect(ctx, &(GRect){.size = frame->size});
+      if (frame->origin.y > 0) {
+        // Tell cards of the same color apart while they move
+        graphics_context_set_fill_color(ctx, gcolor_legible_over(colors->bg_color));
+        graphics_fill_rect(ctx, &GRect(0, 0, frame->size.w, 1));
+      }
+    } else {
+      graphics_fill_rect(ctx, &banner_box);
+    }
 #if NOTIFICATION_LAYOUT_BANNER_TITLE
     if (layout->banner_marquee && !prv_banner_is_at_rest(layout)) {
       // Only the card at rest at the top scrolls its title
@@ -1407,7 +1437,8 @@ static PBL_NOINLINE void prv_card_render_internal(NotificationLayout *layout, GC
     .text_flow = PBL_IF_ROUND_ELSE(true, false),
     .paging = PBL_IF_ROUND_ELSE(true, false),
   };
-  graphics_context_set_text_color(ctx, system_theme_get_fg_color());
+  graphics_context_set_text_color(ctx,
+                                  notification_layout_get_card_fg_color((LayoutLayer *)layout));
 #if PBL_ROUND
   // The peek draws the name line itself while it glides into place
   GTextNodeText *hidden_node =

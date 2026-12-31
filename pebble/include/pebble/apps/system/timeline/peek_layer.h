@@ -37,10 +37,12 @@ typedef struct {
   PeekTextLayer title;
   PeekTextLayer subtitle;
   AppResourceInfo res_info;
+  GRect bitmap_from; //!< Where a bitmap icon starts, zero for the center
   AppTimer *hidden_fields_timer;
   int16_t icon_offset_y;
   int16_t subtitle_margin;
   uint8_t dot_diameter;
+  GColor dot_color; //!< Clear to follow the theme
   bool show_dot;
 } PeekLayer;
 
@@ -129,6 +131,9 @@ void peek_layer_set_subtitle_font(PeekLayer *peek_layer, GFont font, int16_t mar
 
 //! Set the dot diameter of the peek layer.
 void peek_layer_set_dot_diameter(PeekLayer *peek_layer, uint8_t dot_diameter);
+
+//! Set the dot color of the peek layer, GColorClear to follow the theme.
+void peek_layer_set_dot_color(PeekLayer *peek_layer, GColor color);
 
 //! Set the icon offset y of the peek layer.
 void peek_layer_set_icon_offset_y(PeekLayer *peek_layer, int16_t icon_offset_y);

@@ -20,6 +20,7 @@
 #include <pebble/services/compositor/compositor_transitions.h>
 #include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/shell/normal/watchface.h>
+#include <pebble/shell/prefs.h>
 
 #define QUICK_LAUNCH_HOLD_MS (400)
 // Button events are remapped at the driver level when the display is rotated
@@ -137,6 +138,26 @@ static void prv_check_combo_back_hold(void) {
   }
 }
 
+static const CompositorTransition *prv_get_timeline_transition(bool is_future,
+                                                               const TimelineArgs *args) {
+#ifdef CONFIG_CLASSIC_UI
+  if (shell_prefs_get_classic_ui_enabled()) {
+    // The classic timeline opens with its color on the whole screen, like an empty one
+    return compositor_slide_transition_timeline_get(is_future, true /* timeline_is_destination */,
+                                                    true /* timeline_is_empty */);
+  }
+#endif
+  const bool timeline_is_destination = true;
+#if PBL_ROUND
+  return compositor_dot_transition_timeline_get(is_future, timeline_is_destination);
+#else
+  const bool jump = (!uuid_is_invalid(&args->pin_id) && !timeline_peek_is_first_event());
+  return jump ? compositor_peek_transition_timeline_get()
+              : compositor_slide_transition_timeline_get(is_future, timeline_is_destination,
+                                                         timeline_peek_is_future_empty());
+#endif
+}
+
 static void prv_launch_timeline_app(AppInstallId app_id, ButtonId button, AppLaunchReason reason,
                                     AppQuickLaunchAction action) {
   static TimelineArgs s_timeline_args;
@@ -144,7 +165,6 @@ static void prv_launch_timeline_app(AppInstallId app_id, ButtonId button, AppLau
   s_timeline_args.stay_in_list_view = true;
   timeline_peek_get_item_id(&s_timeline_args.pin_id);
 
-  const CompositorTransition *animation = nullptr;
   // A combo gesture carries no up/down intent, so its representative button
   // must not pick the timeline direction.
   const bool is_up = (action != APP_QUICK_LAUNCH_ACTION_COMBO) && (button == BUTTON_ID_UP);
@@ -158,15 +178,7 @@ static void prv_launch_timeline_app(AppInstallId app_id, ButtonId button, AppLau
     s_timeline_args.direction = is_future ? TimelineIterDirectionFuture : TimelineIterDirectionPast;
   }
 
-  const bool timeline_is_destination = true;
-#if PBL_ROUND
-  animation = compositor_dot_transition_timeline_get(is_future, timeline_is_destination);
-#else
-  const bool jump = (!uuid_is_invalid(&s_timeline_args.pin_id) && !timeline_peek_is_first_event());
-  animation = jump ? compositor_peek_transition_timeline_get()
-                   : compositor_slide_transition_timeline_get(is_future, timeline_is_destination,
-                                                              timeline_peek_is_future_empty());
-#endif
+  const CompositorTransition *animation = prv_get_timeline_transition(is_future, &s_timeline_args);
   app_manager_put_launch_app_event(&(AppLaunchEventConfig){
     .id = app_id,
     .common.reason = reason,

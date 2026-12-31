@@ -633,6 +633,8 @@ void timeline_iter_deinit(Iterator *iter, TimelineIterState *iter_state, Timelin
 
   // free the currently allocated item in the iterator
   timeline_item_free_allocated_buffer(&iter_state->pin);
+  // Layouts still point to its attributes, which were in that buffer
+  iter_state->pin = (TimelineItem){};
   iter_init(iter, prv_iter_dummy, prv_iter_dummy, iter_state);
 }
 

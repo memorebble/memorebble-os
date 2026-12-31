@@ -557,6 +557,24 @@ PBL_TEST(shell_prefs, theme_highlight_color) {
   pbl_test_assert(gcolor_equal(shell_prefs_get_theme_highlight_color(), GColorVividCerulean));
 }
 
+PBL_TEST(shell_prefs, accent_is_light_blue) {
+  const GColor blue = GColorVividCerulean;
+  const GColor red = GColorSunsetOrange;
+  shell_prefs_set_theme_highlight_color(blue);
+  shell_prefs_set_accent_is_light_blue(true);
+  pbl_test_assert(!shell_prefs_is_accent_color_default());
+
+  // The same color again changes nothing
+  prv_from_phone("themeHighlightColor", &blue, sizeof(blue));
+  pbl_test_assert(!shell_prefs_is_accent_color_default());
+
+  prv_from_phone("themeHighlightColor", &red, sizeof(red));
+  pbl_test_assert(!shell_prefs_is_accent_color_default());
+  pbl_test_assert_eq(prv_read_u8("accentIsLightBlue"), false);
+  prv_from_phone("themeHighlightColor", &blue, sizeof(blue));
+  pbl_test_assert(shell_prefs_is_accent_color_default());
+}
+
 PBL_TEST(shell_prefs, dark_mode) {
   shell_prefs_set_dark_mode(DarkModeOn);
   pbl_test_assert_eq(shell_prefs_get_dark_mode(), DarkModeOn);

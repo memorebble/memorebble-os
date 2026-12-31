@@ -5,17 +5,18 @@
 
 #include <pebble/apps/system/timeline/common.h>
 
-#define TIMELINE_NUM_ITEMS_IN_MODEL (TIMELINE_NUM_VISIBLE_ITEMS + 1)
+#define TIMELINE_MAX_ITEMS_IN_MODEL (TIMELINE_MAX_VISIBLE_ITEMS + 1)
 
-// Timeline is a circular array of TIMELINE_NUM_ITEMS_IN_MODEL iter states
+// Timeline is a circular array of one more iter state than there are visible items
 
 typedef struct {
   TimelineNode *timeline;
   TimelineDirection direction;
-  Iterator iters[TIMELINE_NUM_ITEMS_IN_MODEL];
-  TimelineIterState states[TIMELINE_NUM_ITEMS_IN_MODEL];
+  Iterator iters[TIMELINE_MAX_ITEMS_IN_MODEL];
+  TimelineIterState states[TIMELINE_MAX_ITEMS_IN_MODEL];
   int first_index;
   int last_index;
+  int num_visible_items; //!< Set before timeline_model_init, 0 means TIMELINE_NUM_VISIBLE_ITEMS
 } TimelineModel;
 
 //! Get the iterator state with the timeline location index, i.e. the iterator with the given index
@@ -37,6 +38,9 @@ TimelineIterState *timeline_model_get_current_state(void);
 bool timeline_model_is_empty(void);
 
 int timeline_model_get_num_items(void);
+
+//! The most items that are shown at the same time
+int timeline_model_get_num_visible_items(void);
 
 //! Iterate the model towards the "next" direction
 //! @param new_idx Set the raw index of the new iterator if new_idx is not NULL

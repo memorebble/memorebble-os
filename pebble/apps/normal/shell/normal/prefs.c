@@ -16,6 +16,7 @@
 #include <pebble/applib/graphics/gtypes.h>
 #include <pebble/apps/system/timeline/timeline.h>
 #include <pebble/apps/system/toggle/quiet_time.h>
+#include <pebble/boot/bootbit.h>
 #include <pebble/popups/timeline/peek.h>
 #include <pebble/process_management/app_install_manager.h>
 #include <pebble/resource/language_pack.h>
@@ -357,6 +358,18 @@ static bool s_als_threshold_migrated_v2 = false;
 static bool s_saver_intensity_migrated_v1 = false;
 #ifdef CONFIG_APP_SCALING
 static uint8_t s_legacy_app_render_mode = 1; // Default to scaled mode
+#endif
+
+#ifdef CONFIG_CLASSIC_UI
+#define PREF_KEY_INTERFACE "interface"
+static uint8_t s_interface = ShellInterface_Kickstarter;
+
+#define PREF_KEY_MENU_SIZE "menuSize"
+static uint8_t s_menu_size = ShellMenuSize_Default;
+
+//! Light Blue is also the default accent color, so remember whether it was picked
+#define PREF_KEY_ACCENT_IS_LIGHT_BLUE "accentIsLightBlue"
+static bool s_accent_is_light_blue = false;
 #endif
 
 #define PREF_KEY_THEME_HIGHLIGHT_COLOR "themeHighlightColor"
@@ -977,6 +990,29 @@ static bool prv_set_s_legacy_app_render_mode(uint8_t *mode) {
 }
 #endif
 
+#ifdef CONFIG_CLASSIC_UI
+static bool prv_set_s_interface(uint8_t *interface) {
+  if (*interface >= ShellInterfaceCount) {
+    return false;
+  }
+  s_interface = *interface;
+  return true;
+}
+
+static bool prv_set_s_menu_size(uint8_t *size) {
+  if (*size >= ShellMenuSizeCount) {
+    return false;
+  }
+  s_menu_size = *size;
+  return true;
+}
+
+static bool prv_set_s_accent_is_light_blue(bool *enabled) {
+  s_accent_is_light_blue = *enabled;
+  return true;
+}
+#endif
+
 // Valid theme colors (unified scheme)
 // Must match s_color_definitions in settings_themes.h
 static bool prv_is_valid_theme_color(GColor color) {
@@ -1005,7 +1041,19 @@ static bool prv_is_valid_theme_color(GColor color) {
   return false;
 }
 
+#ifdef CONFIG_CLASSIC_UI
+static void prv_pref_store(const char *key, const void *value, size_t val_len);
+#endif
+
 static bool prv_set_s_theme_highlight_color(GColor *color) {
+#ifdef CONFIG_CLASSIC_UI
+  // Forget it with another color, as the phone only sends the color: blue is the default then
+  if (s_accent_is_light_blue && !gcolor_equal(*color, GColorVividCerulean)) {
+    s_accent_is_light_blue = false;
+    prv_pref_store(PREF_KEY_ACCENT_IS_LIGHT_BLUE, &s_accent_is_light_blue,
+                   sizeof(s_accent_is_light_blue));
+  }
+#endif
   if (!prv_is_valid_theme_color(*color)) {
     PBL_LOG_WRN("Invalid menu highlight color 0x%02x, using default", color->argb);
     s_theme_highlight_color = GColorVividCerulean;
@@ -2466,6 +2514,44 @@ LegacyAppRenderMode shell_prefs_get_legacy_app_render_mode(void) {
 void shell_prefs_set_legacy_app_render_mode(LegacyAppRenderMode mode) {
   uint8_t mode_value = (uint8_t)mode;
   prv_pref_set(PREF_KEY_LEGACY_APP_RENDER_MODE, &mode_value, sizeof(mode_value));
+}
+#endif
+
+#ifdef CONFIG_CLASSIC_UI
+bool shell_prefs_get_classic_ui_enabled(void) {
+  return shell_prefs_get_interface() != ShellInterface_PebbleOS;
+}
+
+ShellInterface shell_prefs_get_interface(void) {
+  // Use the stock interface after repeated crashes, before recovery takes over
+  if (bootbit_fw_fail_count_get() >= 2U) {
+    return ShellInterface_PebbleOS;
+  }
+  // Values are not validated when they are loaded
+  return (s_interface < ShellInterfaceCount) ? (ShellInterface)s_interface
+                                             : ShellInterface_Kickstarter;
+}
+
+void shell_prefs_set_interface(ShellInterface interface) {
+  const uint8_t value = interface;
+  prv_pref_set(PREF_KEY_INTERFACE, &value, sizeof(value));
+}
+
+ShellMenuSize shell_prefs_get_menu_size(void) {
+  return (s_menu_size < ShellMenuSizeCount) ? (ShellMenuSize)s_menu_size : ShellMenuSize_Default;
+}
+
+void shell_prefs_set_menu_size(ShellMenuSize size) {
+  const uint8_t value = size;
+  prv_pref_set(PREF_KEY_MENU_SIZE, &value, sizeof(value));
+}
+
+bool shell_prefs_is_accent_color_default(void) {
+  return gcolor_equal(s_theme_highlight_color, GColorVividCerulean) && !s_accent_is_light_blue;
+}
+
+void shell_prefs_set_accent_is_light_blue(bool is_light_blue) {
+  prv_pref_set(PREF_KEY_ACCENT_IS_LIGHT_BLUE, &is_light_blue, sizeof(is_light_blue));
 }
 #endif
 

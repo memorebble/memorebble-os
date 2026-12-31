@@ -295,6 +295,37 @@ LegacyAppRenderMode shell_prefs_get_legacy_app_render_mode(void);
 void shell_prefs_set_legacy_app_render_mode(LegacyAppRenderMode mode);
 #endif
 
+#ifdef CONFIG_CLASSIC_UI
+// Whether the app menu, its transitions, the timeline and notifications look like firmware 3.x
+bool shell_prefs_get_classic_ui_enabled(void);
+
+// Look of the app menu. All but the first one are classic interfaces.
+typedef enum ShellInterface {
+  ShellInterface_PebbleOS,
+  ShellInterface_Classic,
+  ShellInterface_Kickstarter,
+  ShellInterfaceCount
+} ShellInterface;
+
+ShellInterface shell_prefs_get_interface(void);
+void shell_prefs_set_interface(ShellInterface interface);
+
+// Size of the cards of the classic interfaces
+typedef enum ShellMenuSize {
+  ShellMenuSize_Compact,
+  ShellMenuSize_Default,
+  ShellMenuSize_FullScreen, // No names of the neighbors
+  ShellMenuSizeCount
+} ShellMenuSize;
+
+ShellMenuSize shell_prefs_get_menu_size(void);
+void shell_prefs_set_menu_size(ShellMenuSize size);
+
+// Whether no accent color is picked. The default one is the same as Light Blue.
+bool shell_prefs_is_accent_color_default(void);
+void shell_prefs_set_accent_is_light_blue(bool is_light_blue);
+#endif
+
 #ifdef CONFIG_ORIENTATION_MANAGER
 bool display_orientation_is_left(void);
 void display_orientation_set_left(bool left);

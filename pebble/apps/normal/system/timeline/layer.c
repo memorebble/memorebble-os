@@ -17,6 +17,7 @@
 #include <pebble/applib/graphics/graphics.h>
 #include <pebble/applib/preferred_content_size.h>
 #include <pebble/apps/system/timeline/animations.h>
+#include <pebble/apps/system/timeline/classic.h>
 #include <pebble/apps/system/timeline/layer.h>
 #include <pebble/apps/system/timeline/model.h>
 #include <pebble/graphics/animation/property_animation.h>
@@ -113,8 +114,21 @@ static const TimelineLayerStyle *const s_styles[NumPreferredContentSizes] = {
   [PreferredContentSizeExtraLarge] = &s_style_large,
 };
 
-static const int s_visible_items[] = {1, 2};
-static const int s_nonvisible_items[] = {0, TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER - 1};
+//! Index of the layout before the visible ones
+#define PREV_LAYOUT 0
+
+//! Index of the layout after the visible ones
+static int prv_get_next_layout(void) {
+  return timeline_model_get_num_visible_items() + 1;
+}
+
+static bool prv_is_classic([[maybe_unused]] const TimelineLayer *layer) {
+#ifdef CONFIG_CLASSIC_UI
+  return layer->is_classic;
+#else
+  return false;
+#endif
+}
 
 static const TimelineLayerStyle *prv_get_style(void) {
   // Round pin heights and icon positions depend on the display, not the font size.
@@ -220,7 +234,7 @@ static int16_t prv_get_height_offset(TimelineLayer *layer, const TimelineLayerSt
 
 static void prv_get_frame_for_style(TimelineLayer *layer, const TimelineLayerStyle *style,
                                     int index, GRect *frame) {
-  index = PBL_CLAMP(index, 0, TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER - 1);
+  index = PBL_CLAMP(index, 0, prv_get_next_layout());
   const int16_t width = layer->layer.bounds.size.w - (style->left_margin + style->right_margin);
   const uint16_t height = (prv_get_mode(index) == LayoutLayerModePinnedThin)
                               ? style->thin_pin_height
@@ -267,11 +281,23 @@ static void prv_get_icon_frame_centered(TimelineLayer *layer, int index, GRect *
 #endif
 
 void timeline_layer_get_icon_frame(TimelineLayer *layer, int index, GRect *icon_frame) {
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic(layer)) {
+    timeline_classic_get_icon_frame(layer, index, icon_frame);
+    return;
+  }
+#endif
   return PBL_IF_RECT_ELSE(prv_get_icon_frame_exact, prv_get_icon_frame_centered)(layer, index,
                                                                                  icon_frame);
 }
 
 static void prv_get_end_of_timeline_frame(TimelineLayer *layer, int index, GRect *frame) {
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic(layer)) {
+    timeline_classic_get_end_of_timeline_frame(layer, frame);
+    return;
+  }
+#endif
   prv_get_indicator_frame(layer, index, frame);
   const bool is_future = (layer->scroll_direction == TimelineScrollDirectionDown);
   const TimelineLayerStyle *style = prv_get_style();
@@ -283,6 +309,12 @@ static void prv_get_end_of_timeline_frame(TimelineLayer *layer, int index, GRect
 }
 
 static void prv_get_day_sep_frame(TimelineLayer *layer, int index, GRect *frame) {
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic(layer)) {
+    timeline_classic_get_day_sep_frame(layer, index, frame);
+    return;
+  }
+#endif
   prv_get_indicator_frame(layer, index, frame);
   const bool is_future = (layer->scroll_direction == TimelineScrollDirectionDown);
   const TimelineLayerStyle *style = prv_get_style();
@@ -303,12 +335,19 @@ static void prv_get_day_sep_show_frame(TimelineLayer *layer, GRect *frame) {
     .size.w = bounds->size.w,
     .size.h = bounds->size.h,
   };
-  prv_inset_rect_for_sidebar(frame, style->sidebar_width);
+  if (!prv_is_classic(layer)) {
+    prv_inset_rect_for_sidebar(frame, style->sidebar_width);
+  }
 }
 
 static void prv_create_layout(TimelineLayer *layer, TimelineIterState *state, int index) {
   TimelineItem *item = &state->pin;
+#ifdef CONFIG_CLASSIC_UI
+  TimelineLayoutInfo *info = prv_is_classic(layer) ? timeline_classic_create_info(item)
+                                                   : app_malloc_check(sizeof(TimelineLayoutInfo));
+#else
   TimelineLayoutInfo *info = app_malloc_check(sizeof(TimelineLayoutInfo));
+#endif
   timeline_layout_init_info(info, item, state->current_day);
   info->scroll_direction = layer->scroll_direction;
   info->app_id = item->header.parent_id;
@@ -323,6 +362,10 @@ static void prv_create_layout(TimelineLayer *layer, TimelineIterState *state, in
     .context = info,
   };
   TimelineLayout *layout = (TimelineLayout *)layout_create(item->header.layout, &config);
+  if (prv_is_classic(layer)) {
+    // The timeline layer draws the text, see timeline_classic_draw
+    layer_set_update_proc((Layer *)layout, nullptr);
+  }
   layer_add_child(&layer->layouts_layer, (Layer *)layout);
   GRect icon_rect;
   timeline_layer_get_icon_frame(layer, index, &icon_rect);
@@ -344,18 +387,17 @@ static void prv_destroy_layout(TimelineLayer *layer, int index) {
 }
 
 static void prv_destroy_nonvisible_items(TimelineLayer *layer) {
-  for (int i = 0; i < (int)PBL_ARRAY_SIZE(s_nonvisible_items); i++) {
-    TimelineLayout *timeline_layout = layer->layouts[s_nonvisible_items[i]];
-    if (timeline_layout) {
-      prv_destroy_layout(layer, s_nonvisible_items[i]);
-      layer->layouts[s_nonvisible_items[i]] = nullptr;
+  const int nonvisible_items[] = {PREV_LAYOUT, prv_get_next_layout()};
+  for (int i = 0; i < (int)PBL_ARRAY_SIZE(nonvisible_items); i++) {
+    if (layer->layouts[nonvisible_items[i]]) {
+      prv_destroy_layout(layer, nonvisible_items[i]);
     }
   }
 }
 
 static void prv_set_layouts_to_final_position(TimelineLayer *layer) {
-  for (int i = 0; i < TIMELINE_NUM_VISIBLE_ITEMS; i++) {
-    TimelineLayout *layout = layer->layouts[s_visible_items[i]];
+  for (int i = 0; i < timeline_model_get_num_visible_items(); i++) {
+    TimelineLayout *layout = layer->layouts[i + 1];
     if (layout) {
       GRect frame;
       prv_get_frame(layer, i + 1, &frame);
@@ -365,7 +407,7 @@ static void prv_set_layouts_to_final_position(TimelineLayer *layer) {
 }
 
 static void prv_hide_non_current_day_items(TimelineLayer *layer) {
-  for (int i = 0; i < TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER; i++) {
+  for (int i = 0; i <= prv_get_next_layout(); i++) {
     TimelineLayout *layout = layer->layouts[i];
     TimelineIterState *state = timeline_model_get_iter_state(i - 1);
     if (layout && state->current_day != layer->current_day) {
@@ -376,9 +418,9 @@ static void prv_hide_non_current_day_items(TimelineLayer *layer) {
 
 static void prv_reset_layouts(TimelineLayer *layer) {
   int num_items = timeline_model_get_num_items();
-  for (int i = 0; i < (int)PBL_ARRAY_SIZE(s_visible_items); i++) {
-    if (layer->layouts[s_visible_items[i]]) {
-      prv_destroy_layout(layer, s_visible_items[i]);
+  for (int i = 0; i < timeline_model_get_num_visible_items(); i++) {
+    if (layer->layouts[i + 1]) {
+      prv_destroy_layout(layer, i + 1);
     }
     TimelineIterState *state = timeline_model_get_iter_state(i);
     if (!state) {
@@ -386,14 +428,14 @@ static void prv_reset_layouts(TimelineLayer *layer) {
     }
     TimelineNode *node = state->node;
     if (i < num_items && node) {
-      prv_create_layout(layer, state, s_visible_items[i]);
+      prv_create_layout(layer, state, i + 1);
     }
   }
 }
 
 static void prv_update_pins_mode(TimelineLayer *layer) {
-  for (int i = 0; i < (int)PBL_ARRAY_SIZE(s_visible_items); i++) {
-    TimelineLayout *timeline_layout = layer->layouts[s_visible_items[i]];
+  for (int i = 0; i < timeline_model_get_num_visible_items(); i++) {
+    TimelineLayout *timeline_layout = layer->layouts[i + 1];
     if (timeline_layout) {
       LayoutLayerMode mode = prv_get_mode(i + 1);
       layout_set_mode((LayoutLayer *)timeline_layout, mode);
@@ -490,9 +532,9 @@ static void prv_show_day_sep(TimelineLayer *timeline_layer, bool slide) {
   TimelineResourceInfo timeline_res = {
     .res_id = TIMELINE_RESOURCE_DAY_SEPARATOR,
   };
-  peek_layer_set_icon_with_size_invert(&timeline_layer->day_separator, &timeline_res,
-                                       TimelineResourceSizeLarge, icon_from,
-                                       system_theme_is_dark_mode());
+  peek_layer_set_icon_with_size_invert(
+      &timeline_layer->day_separator, &timeline_res, TimelineResourceSizeLarge, icon_from,
+      !prv_is_classic(timeline_layer) && system_theme_is_dark_mode());
 
   if (slide) {
     const bool align_in_frame = true;
@@ -544,13 +586,13 @@ Animation *timeline_layer_create_day_sep_show(TimelineLayer *timeline_layer) {
   return anim;
 }
 
-#define MAX_UP_DOWN_ANIMATIONS (2 * TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER + 1)
+#define MAX_UP_DOWN_ANIMATIONS (2 * TIMELINE_MAX_ITEMS_IN_TIMELINE_LAYER + 1)
 
 static Animation *prv_create_up_down_animation(TimelineLayer *layer, uint32_t duration,
                                                InterpolateInt64Function interpolate) {
   Animation *animations[MAX_UP_DOWN_ANIMATIONS] = {};
   int num_animations = 0;
-  for (int i = 0; i < TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER; i++) {
+  for (int i = 0; i <= prv_get_next_layout(); i++) {
     if (layer->layouts[i]) {
       animations[num_animations++] =
           prv_create_layout_up_down_animation(layer->layouts[i], i, layer, duration, interpolate);
@@ -583,8 +625,8 @@ static void prv_place_day_separator(TimelineLayer *layer) {
 
   GRect day_sep_frame = ((Layer *)&layer->day_separator)->frame;
   // substitute the day separator for the hidden pin
-  TimelineLayout *prev = layer->layouts[s_nonvisible_items[0]];
-  TimelineLayout *next = layer->layouts[s_visible_items[1]];
+  TimelineLayout *prev = layer->layouts[PREV_LAYOUT];
+  TimelineLayout *next = layer->layouts[2];
   if (prev && layer_get_hidden(&prev->layout_layer.layer)) {
     prv_get_day_sep_frame(layer, 0, &day_sep_frame);
   } else if (next && layer_get_hidden(&next->layout_layer.layer)) {
@@ -614,6 +656,11 @@ static void prv_place_end_of_timeline(TimelineLayer *timeline_layer) {
 
 static void prv_up_down_stopped(Animation *animation, bool is_finished, void *context) {
   TimelineLayer *layer = context;
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic(layer)) {
+    timeline_classic_set_phase(layer, TimelineClassicPhase_List);
+  }
+#endif
   prv_update_pins_mode(layer);
   prv_set_layouts_to_final_position(layer);
   prv_destroy_nonvisible_items(layer);
@@ -633,6 +680,20 @@ static void prv_mode_change_update(Animation *animation, AnimationProgress norma
 
 Animation *timeline_layer_create_up_down_animation(TimelineLayer *layer, uint32_t duration,
                                                    InterpolateInt64Function interpolate) {
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic(layer)) {
+    layer_set_hidden((Layer *)&layer->end_of_timeline, true);
+    Animation *scroll = timeline_classic_create_scroll_animation(layer);
+    animation_set_handlers(scroll,
+                           (AnimationHandlers){
+                             .stopped = prv_up_down_stopped,
+                           },
+                           layer);
+    // The caller sets its own handlers
+    return animation_spawn_create_from_array(&scroll, 1);
+  }
+#endif
+
   Animation *animation = prv_create_up_down_animation(layer, duration, interpolate);
 
   animation_set_handlers(animation,
@@ -690,6 +751,15 @@ static void prv_draw_round_flip(GContext *ctx, const GRect *layer_bounds, const 
 static void prv_update_proc(struct Layer *layer, GContext *ctx) {
   TimelineLayer *timeline_layer = (TimelineLayer *)layer;
   const GRect *bounds = &layer->bounds;
+
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic(timeline_layer)) {
+    graphics_context_set_fill_color(ctx, timeline_layer->sidebar_color);
+    graphics_fill_rect(ctx, &(GRect){.size = bounds->size});
+    timeline_classic_draw(timeline_layer, ctx);
+    return;
+  }
+#endif
 
   graphics_context_set_fill_color(ctx, system_theme_get_bg_color());
   graphics_fill_rect(ctx, &(GRect){.size = bounds->size});
@@ -778,10 +848,10 @@ void timeline_layer_set_next_item(TimelineLayer *layer, int index) {
   if (!iter_state) {
     return;
   }
-  if (layer->layouts[s_nonvisible_items[1]]) {
-    prv_destroy_layout(layer, s_nonvisible_items[1]);
+  if (layer->layouts[prv_get_next_layout()]) {
+    prv_destroy_layout(layer, prv_get_next_layout());
   }
-  prv_create_layout(layer, iter_state, s_nonvisible_items[1]);
+  prv_create_layout(layer, iter_state, prv_get_next_layout());
 }
 
 void timeline_layer_set_prev_item(TimelineLayer *layer, int index) {
@@ -790,10 +860,10 @@ void timeline_layer_set_prev_item(TimelineLayer *layer, int index) {
   if (!iter_state) {
     return;
   }
-  if (layer->layouts[s_nonvisible_items[0]]) {
-    prv_destroy_layout(layer, s_nonvisible_items[0]);
+  if (layer->layouts[PREV_LAYOUT]) {
+    prv_destroy_layout(layer, PREV_LAYOUT);
   }
-  prv_create_layout(layer, iter_state, s_nonvisible_items[0]);
+  prv_create_layout(layer, iter_state, PREV_LAYOUT);
 
   if (iter_state->current_day != layer->current_day) {
     // we moved back to an item from the previous day, display the day separator
@@ -815,20 +885,20 @@ bool timeline_layer_should_animate_day_separator(TimelineLayer *layer) {
 void timeline_layer_move_data(TimelineLayer *layer, int delta) {
   PBL_ASSERTN(delta == 1 || delta == -1);
   if (delta == 1) {
-    if (layer->layouts[s_nonvisible_items[0]]) {
-      prv_destroy_layout(layer, s_nonvisible_items[0]);
+    if (layer->layouts[PREV_LAYOUT]) {
+      prv_destroy_layout(layer, PREV_LAYOUT);
     }
-    for (int i = 0; i < TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER - 1; i++) {
+    for (int i = 0; i < prv_get_next_layout(); i++) {
       layer->layouts[i] = layer->layouts[i + 1];
       layer->layouts_info[i] = layer->layouts_info[i + 1];
     }
-    layer->layouts[TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER - 1] = nullptr;
-    layer->layouts_info[TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER - 1] = nullptr;
+    layer->layouts[prv_get_next_layout()] = nullptr;
+    layer->layouts_info[prv_get_next_layout()] = nullptr;
   } else if (delta == -1) {
-    if (layer->layouts[s_nonvisible_items[1]]) {
-      prv_destroy_layout(layer, s_nonvisible_items[1]);
+    if (layer->layouts[prv_get_next_layout()]) {
+      prv_destroy_layout(layer, prv_get_next_layout());
     }
-    for (int i = TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER - 1; i > 0; i--) {
+    for (int i = prv_get_next_layout(); i > 0; i--) {
       layer->layouts[i] = layer->layouts[i - 1];
       layer->layouts_info[i] = layer->layouts_info[i - 1];
     }
@@ -874,8 +944,16 @@ void timeline_layer_reset(TimelineLayer *layer) {
   prv_place_day_separator(layer);
   prv_place_end_of_timeline(layer);
 
+#ifdef CONFIG_CLASSIC_UI
+  if (prv_is_classic(layer)) {
+    timeline_classic_set_phase(layer, TimelineClassicPhase_List);
+  }
+#endif
+
 #if PBL_RECT
-  timeline_relbar_layer_reset(layer);
+  if (!prv_is_classic(layer)) {
+    timeline_relbar_layer_reset(layer);
+  }
 #endif
 }
 
@@ -946,11 +1024,11 @@ static Animation *prv_create_bounce_back_animation(Layer *layer, const GRect *to
 }
 
 Animation *timeline_layer_create_bounce_back_animation(TimelineLayer *layer, GPoint direction) {
-  Animation *animations[TIMELINE_NUM_VISIBLE_ITEMS + 2] = {};
+  Animation *animations[TIMELINE_MAX_VISIBLE_ITEMS + 2] = {};
   int num_animations = 0;
 
-  for (int i = 0; i < TIMELINE_NUM_VISIBLE_ITEMS; i++) {
-    TimelineLayout *layout = layer->layouts[s_visible_items[i]];
+  for (int i = 0; i < timeline_model_get_num_visible_items(); i++) {
+    TimelineLayout *layout = layer->layouts[i + 1];
     if (layout) {
       GRect frame;
       prv_get_frame(layer, i + 1, &frame);
@@ -972,7 +1050,7 @@ Animation *timeline_layer_create_bounce_back_animation(TimelineLayer *layer, GPo
 }
 
 void timeline_layer_set_layouts_hidden(TimelineLayer *layer, bool hidden) {
-  for (int i = 0; i < TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER; i++) {
+  for (int i = 0; i <= prv_get_next_layout(); i++) {
     TimelineLayout *layout = layer->layouts[i];
     if (layout) {
       prv_set_layout_hidden(layout, hidden);
@@ -982,9 +1060,20 @@ void timeline_layer_set_layouts_hidden(TimelineLayer *layer, bool hidden) {
   layer_set_hidden((Layer *)&layer->end_of_timeline, hidden);
 }
 
+void timeline_layer_show_current_day_layouts(TimelineLayer *layer) {
+  timeline_layer_set_layouts_hidden(layer, false);
+  prv_hide_non_current_day_items(layer);
+  prv_place_day_separator(layer);
+  prv_place_end_of_timeline(layer);
+}
+
 void timeline_layer_init(TimelineLayer *layer, const GRect *frame_ref,
                          TimelineScrollDirection scroll_direction) {
   *layer = (TimelineLayer){};
+#ifdef CONFIG_CLASSIC_UI
+  layer->is_classic =
+      (timeline_model_get_num_visible_items() == TIMELINE_NUM_VISIBLE_ITEMS_CLASSIC);
+#endif
   // timeline layer
   layer_init(&layer->layer, frame_ref);
   layer_set_clips(&layer->layer, false);
@@ -1017,8 +1106,12 @@ void timeline_layer_init(TimelineLayer *layer, const GRect *frame_ref,
   };
   peek_layer_set_icon(&layer->day_separator, &timeline_res);
   peek_layer_set_background_color(&layer->day_separator, GColorClear);
-  peek_layer_set_text_color(&layer->day_separator, system_theme_get_fg_color());
+  peek_layer_set_text_color(&layer->day_separator,
+                            prv_is_classic(layer) ? GColorBlack : system_theme_get_fg_color());
   peek_layer_set_dot_diameter(&layer->day_separator, style->day_sep_dot_diameter);
+  if (prv_is_classic(layer)) {
+    peek_layer_set_dot_color(&layer->day_separator, GColorBlack);
+  }
   layer_set_hidden((Layer *)&layer->day_separator, true);
   layer_add_child((Layer *)layer, (Layer *)&layer->day_separator);
 
@@ -1033,14 +1126,15 @@ void timeline_layer_init(TimelineLayer *layer, const GRect *frame_ref,
   timeline_layer_reset(layer);
 
 #if PBL_RECT
-  // Initialize Relationship bar
-  timeline_relbar_layer_init(layer);
+  if (!prv_is_classic(layer)) {
+    timeline_relbar_layer_init(layer);
+  }
 #endif
 }
 
 void timeline_layer_deinit(TimelineLayer *layer) {
   animation_unschedule_all();
-  for (int i = 0; i < TIMELINE_NUM_ITEMS_IN_TIMELINE_LAYER; i++) {
+  for (int i = 0; i <= prv_get_next_layout(); i++) {
     if (layer->layouts[i]) {
       prv_destroy_layout(layer, i);
     }
@@ -1049,6 +1143,8 @@ void timeline_layer_deinit(TimelineLayer *layer) {
   kino_layer_deinit(&layer->end_of_timeline);
 
 #if PBL_RECT
-  timeline_relbar_layer_deinit(layer);
+  if (!prv_is_classic(layer)) {
+    timeline_relbar_layer_deinit(layer);
+  }
 #endif
 }

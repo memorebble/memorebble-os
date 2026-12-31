@@ -63,6 +63,7 @@ typedef struct {
 
   TimelineAppState state;
 
+  bool launch_into_card;     //!< Whether we launched directly into the details of a pin
   bool launch_into_deep_pin; //!< Whether we launched directly into a pin that isn't the first
   bool in_pin_view;          //!< Whether we're in pin view
   bool full_app_view;        //!< Whether we launched as full app mode

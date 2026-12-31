@@ -205,6 +205,17 @@ void swap_layer_reload_data(SwapLayer *swap_layer);
 LayoutLayer *swap_layer_get_current_layout(const SwapLayer *swap_layer);
 
 /**
+ * @brief Get the layout at a row of the layer.
+ *
+ * While layouts move this may not be the current one.
+ *
+ * @param swap_layer Swap layer.
+ * @param y Row, from the top of the layer.
+ * @return The layout there, or else the current one, which may be NULL.
+ */
+LayoutLayer *swap_layer_get_layout_at(const SwapLayer *swap_layer, int16_t y);
+
+/**
  * @brief Get the root layer.
  *
  * @param swap_layer Swap layer.

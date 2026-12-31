@@ -9,7 +9,9 @@
 #include <pebble/graphics/animation/interpolate.h>
 #include <pebble/services/compositor/compositor_private.h>
 #include <pebble/services/compositor/compositor_transitions.h>
+#include <pebble/services/compositor/default/compositor_fold_transitions.h>
 #include <pebble/services/compositor/default/compositor_modal_transitions.h>
+#include <pebble/shell/prefs.h>
 #include <pebble/ui/system_ui.h>
 #include <resource/resource_ids.auto.h>
 
@@ -165,12 +167,18 @@ static void prv_modal_transition_animation_teardown_rect(Animation *animation) {
   }
 }
 
-const CompositorTransition *prv_modal_transition_get_rect(bool modal_is_destination) {
+static void prv_modal_transition_reset_rect(bool modal_is_destination) {
   // NOTE: This initialization will set .expanding to false so we default to contracting to a dot
   s_data = (CompositorModalTransitionData){
     .modal_is_destination = modal_is_destination,
     .outer_color = system_theme_is_dark_mode() ? GColorDarkGray : GColorLightGray,
+    // A transition may still be running, its sequence is destroyed later
+    .animation_sequence = s_data.animation_sequence,
   };
+}
+
+const CompositorTransition *prv_modal_transition_get_rect(bool modal_is_destination) {
+  prv_modal_transition_reset_rect(modal_is_destination);
 
   static const CompositorTransition s_impl = {
     .init = prv_modal_transition_animation_init_rect,
@@ -201,6 +209,11 @@ const CompositorTransition *prv_modal_transition_get_round(bool modal_is_destina
 }
 
 const CompositorTransition *compositor_modal_transition_to_modal_get(bool modal_is_destination) {
+#ifdef CONFIG_CLASSIC_UI
+  if (!modal_is_destination && shell_prefs_get_classic_ui_enabled()) {
+    return compositor_dot_fold_transition_from_modal_get();
+  }
+#endif
   return PBL_IF_RECT_ELSE(prv_modal_transition_get_rect,
                           prv_modal_transition_get_round)(modal_is_destination);
 }

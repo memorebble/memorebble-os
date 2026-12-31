@@ -504,6 +504,43 @@ PBL_TEST(timeline_model, graceful_delete_all) {
   pbl_test_assert(!timeline_model_iter_prev(nullptr, nullptr));
 }
 
+// Items that are no longer there must not show twice
+PBL_TEST(timeline_model, graceful_delete_leaves_no_duplicates) {
+  for (int num_visible = 2; num_visible <= TIMELINE_MAX_VISIBLE_ITEMS; num_visible++) {
+    for (int removed = 0; removed < num_visible; removed++) {
+      TimelineModel model = {.direction = TimelineIterDirectionFuture};
+      model.num_visible_items = num_visible;
+      timeline_model_init(1421178000, &model);
+      // Leave as many as are visible
+      for (int i = num_visible; i < PBL_ARRAY_SIZE(s_items); i++) {
+        timeline_model_remove(&s_items[s_correct_order[i]].header.id);
+      }
+      pbl_test_assert_eq(timeline_model_get_num_items(), num_visible);
+
+      timeline_model_remove(&s_items[s_correct_order[removed]].header.id);
+      pbl_test_assert_eq(timeline_model_get_num_items(), num_visible - 1);
+      for (int i = 0; i < num_visible - 1; i++) {
+        const int expected = s_correct_order[(i < removed) ? i : (i + 1)];
+        pbl_test_assert(uuid_equal(&s_items[expected].header.id,
+                                   &timeline_model_get_iter_state(i)->pin.header.id));
+      }
+      timeline_model_deinit();
+    }
+  }
+}
+
+// Layouts keep pointing to the item, whose attributes are freed
+PBL_TEST(timeline_model, delete_all_clears_items) {
+  TimelineModel model = {.direction = TimelineIterDirectionFuture};
+  timeline_model_init(1421178000, &model);
+  const TimelineItem *item = &timeline_model_get_iter_state(0)->pin;
+  pbl_test_assert(item->header.timestamp != 0);
+  for (int i = 0; i < PBL_ARRAY_SIZE(s_items); i++) {
+    timeline_model_remove(&s_items[i].header.id);
+  }
+  pbl_test_assert_eq(item->header.timestamp, 0);
+}
+
 PBL_TEST(timeline_model, is_empty) {
   TimelineModel model = {};
   model.direction = TimelineIterDirectionFuture;
