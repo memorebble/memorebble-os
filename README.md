@@ -62,6 +62,13 @@ behind the `CLASSIC_UI` option:
 - `pebble/apps/common/services/compositor/default/compositor_fold_transitions.c`: the folds
 - `pebble/apps/normal/system/settings/themes.c`: the settings
 
+## Release
+
+Describe the changes in [release-notes.md](.github/release-notes.md). Then open **Actions**,
+**Release**, **Run workflow**, and enter the next version. GitHub builds the firmware, checks it and
+publishes it as a pre-release. Once it has worked on a real watch, edit the release and untick
+**Set as a pre-release**.
+
 ## Problems and ideas
 
 Report problems with Memorebble to memorebble@gmail.com, not to the PebbleOS project.

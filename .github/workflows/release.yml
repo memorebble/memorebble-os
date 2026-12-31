@@ -1,110 +1,133 @@
 name: Release
 
+# Started by hand. Builds the only watch that Memorebble has been tested on, and
+# publishes a pre-release, which the Memorebble Updater finds by its file name.
 on:
-  push:
-    tags:
-      - v*
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release
+        required: true
+        default: v4.48.5-mrl.15
+
+run-name: Release ${{ inputs.version }}
+
+concurrency:
+  group: release
 
 permissions:
   contents: read
-  pull-requests: read
+
+env:
+  VERSION: ${{ inputs.version }}
 
 jobs:
-  build-firmware:
-    uses: ./.github/workflows/build-firmware.yml
-    secrets: inherit
-    with:
-      sbom: true
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the branch
+        if: github.ref_name != github.event.repository.default_branch
+        run: |
+          echo "::error::Releases are only made from the default branch"
+          exit 1
 
-  build-prf:
-    uses: ./.github/workflows/build-prf.yml
-    secrets: inherit
-    with:
-      sbom: true
+      - name: Check the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-mrl\.[0-9]+$ ]]; then
+            echo "::error::The version has to look like v4.48.5-mrl.15"
+            exit 1
+          fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" --jq '.[].ref')
+          if grep -qxF "refs/tags/$VERSION" <<< "$tags"; then
+            echo "::error::$VERSION already exists, choose the next number"
+            exit 1
+          fi
 
-  build-qemu:
-    uses: ./.github/workflows/build-qemu.yml
-    secrets: inherit
-
-  build-qemu-sdkshell:
-    uses: ./.github/workflows/build-qemu-sdkshell.yml
-    secrets: inherit
-
-  build-native:
-    uses: ./.github/workflows/build-native.yml
-    secrets: inherit
-
-  release:
+  build:
+    needs: check
     runs-on: ubuntu-24.04
 
-    needs:
-      - build-firmware
-      - build-prf
-      - build-qemu
-      - build-qemu-sdkshell
-      - build-native
+    container:
+      image: ghcr.io/coredevices/pebbleos-docker:v23
+
+    strategy:
+      matrix:
+        slot: [0, 1]
+
+    steps:
+      - name: Mark Github workspace as safe
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check out the submodules
+        run: git submodule update --init --depth 1 --jobs 8
+
+      # The firmware takes its version from the tag, which is published last
+      - name: Tag the version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$VERSION" -m "Memorebble $VERSION"
+
+      - name: Install Python dependencies
+        run: |
+          pip install -U pip
+          pip install -r requirements.txt
+
+      - name: Configure
+        run: >-
+          pbl configure --board obelix@pvt -DCONFIG_FIRMWARE_SLOT=${{ matrix.slot }}
+          -DCONFIG_RELEASE=y pebble/apps/normal
+
+      - name: Build
+        run: pbl build
+
+      - name: Bundle
+        run: pbl bundle
+
+      - name: Store
+        uses: actions/upload-artifact@v7
+        with:
+          name: slot${{ matrix.slot }}
+          path: build/normal_obelix_pvt_*.pbz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
-
-    env:
-      TAG: ${{ github.ref_name }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download firmware artifacts
+      - name: Download the slots
         uses: actions/download-artifact@v8
         with:
-          pattern: firmware-*
-          path: artifacts
+          path: slots
+          merge-multiple: true
 
-      - name: Download PRF artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: prf-*
-          path: artifacts
-
-      # The documentation playground of the release downloads these
-      - name: Download wasm artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: wasm-*
-          path: wasm
-
-      - name: Collect release files
+      - name: Merge the slots
         run: |
-          mkdir release
-          find artifacts -type f -exec cp {} release/ \;
-          for dir in wasm/wasm-*; do
-            platform=${dir#wasm/wasm-}
-            (cd "$dir" && zip -q "$GITHUB_WORKSPACE/release/wasm_${platform}_${TAG}.zip" *)
-          done
-          ls -l release
+          python3 pebble/tools/merge_pbz.py \
+            --slot0-pbz "slots/normal_obelix_pvt_${VERSION}_slot0.pbz" \
+            --slot1-pbz "slots/normal_obelix_pvt_${VERSION}_slot1.pbz" \
+            --output "memorebble_${VERSION}_pvt_both_slots.pbz"
 
-      - name: Check if tag is on main
-        id: main
+      - name: Check the file
+        run: python3 .github/scripts/check-release.py "memorebble_${VERSION}_pvt_both_slots.pbz" "$VERSION"
+
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$TAG...main" --jq .status)
-          if [[ "$status" == "ahead" || "$status" == "identical" ]]; then
-            echo "on_main=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "on_main=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Create release
-        uses: softprops/action-gh-release@v3.0.6
-        with:
-          files: release/*
-          make_latest: ${{ steps.main.outputs.on_main }}
-
-      - name: Publish release to eng-dash
-        if: ${{ github.repository == 'coredevices/PebbleOS' }}
-        uses: ./.github/actions/publish-engdash
-        with:
-          version: ${{ env.TAG }}
-          token: ${{ secrets.ENGDASH_OTA_TOKEN }}
+          gh release create "$VERSION" "memorebble_${VERSION}_pvt_both_slots.pbz" \
+            --target "$GITHUB_SHA" --title "Memorebble $VERSION" \
+            --notes-file .github/release-notes.md --prerelease
