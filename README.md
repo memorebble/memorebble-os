@@ -29,7 +29,7 @@ connected with Pebble or Core Devices.
 
 ### Getting Started
 
-- 🌐 [Website](https://memorebble.github.io)
+- 🌐 [Website](https://memorebble.github.io/memorebble-os/)
 - ⬇️ [Firmware downloads](https://github.com/memorebble/memorebble-os/releases)
 - 📱 [Memorebble app for Android](https://github.com/memorebble/updater)
 
