@@ -33,7 +33,7 @@ connected with Pebble or Core Devices.
 
 1. Keep the [official firmware file](https://github.com/coredevices/PebbleOS/releases) for your watch
    on your phone, so you can go back.
-2. Get the file from [Releases](https://github.com/memorebble/memorebble/releases), or use the
+2. Get the file from [Releases](https://github.com/memorebble/memorebble-os/releases), or use the
    [Memorebble Updater](https://github.com/memorebble/updater) for Android.
 3. Without the Updater: in the Pebble app, turn on **Show debug options** in Settings. Then tap your
    watch on the Devices tab, **Firmware Update Debug**, **Sideload FW**, and pick the file.
