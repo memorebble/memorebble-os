@@ -169,6 +169,11 @@
       "file": "base/images/menu_icon_kickstart_watch.png"
     },
     {
+      "type": "pbi8",
+      "name": "MENU_ICON_OUTLINE_WATCH",
+      "file": "base/images/menu_icon_outline_watch.png"
+    },
+    {
       "type": "pbi",
       "name": "SETTINGS_MENU_ICON_BLUETOOTH",
       "file": "../../../../third_party/resources/iconography/icons/25px_Connect_to_watch.svg"
