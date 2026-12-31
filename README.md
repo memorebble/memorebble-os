@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/memorebble/memorebble-os/releases"><img src="https://img.shields.io/github/v/release/memorebble/memorebble-os?include_prereleases&label=firmware&color=FA4A36" alt="Newest firmware"></a>
+  <a href="https://github.com/memorebble/memorebble-os/releases"><img src="https://img.shields.io/github/v/release/memorebble/memorebble-os?include_prereleases&label=firmware&color=00AAFF" alt="Newest firmware"></a>
   <a href="https://github.com/memorebble/memorebble-os/actions/workflows/release.yml"><img src="https://github.com/memorebble/memorebble-os/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/watch-Pebble%20Time%202%20(pvt)-FA4A36" alt="Watch: Pebble Time 2 (pvt)"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/watch-Pebble%20Time%202%20(pvt)-00AAFF" alt="Watch: Pebble Time 2 (pvt)"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/memorebble/memorebble-os" alt="Licence"></a>
 </p>
 
