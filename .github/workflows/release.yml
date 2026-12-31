@@ -1,7 +1,7 @@
 name: Release
 
 # Started by hand. Builds the only watch that Memorebble has been tested on, and
-# publishes a release, which the Memorebble Updater finds by its file name.
+# publishes a release, which the Memorebble app finds by its file name.
 on:
   workflow_dispatch:
     inputs:

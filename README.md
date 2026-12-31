@@ -31,7 +31,7 @@ connected with Pebble or Core Devices.
 
 - 🌐 [Website](https://memorebble.github.io)
 - ⬇️ [Firmware downloads](https://github.com/memorebble/memorebble-os/releases)
-- 📱 [Memorebble Updater for Android](https://github.com/memorebble/updater)
+- 📱 [Memorebble app for Android](https://github.com/memorebble/updater)
 
 ### Code and Development
 
@@ -61,8 +61,8 @@ connected with Pebble or Core Devices.
 1. Keep the [official firmware file](https://github.com/coredevices/PebbleOS/releases) for your watch
    on your phone, so you can go back.
 2. Get the file from [Releases](https://github.com/memorebble/memorebble-os/releases), or use the
-   [Memorebble Updater](https://github.com/memorebble/updater) for Android.
-3. Without the Updater: in the Pebble app, turn on **Show debug options** in Settings. Then tap your
+   [Memorebble app](https://github.com/memorebble/updater) for Android.
+3. Without that app: in the Pebble app, turn on **Show debug options** in Settings. Then tap your
    watch on the Devices tab, **Firmware Update Debug**, **Sideload FW**, and pick the file.
 
 If the watch doesn't start, hold Back, Select and Up for about five seconds to open recovery. Then
@@ -93,7 +93,7 @@ behind the `CLASSIC_UI` option:
 
 Describe the changes in [release-notes.md](.github/release-notes.md). Then open **Actions**,
 **Release**, **Run workflow**, and enter the next version. GitHub builds the firmware, checks it and
-publishes it. The Memorebble Updater then offers it to everyone.
+publishes it. The Memorebble app then offers it to everyone.
 
 ## Problems and ideas
 
