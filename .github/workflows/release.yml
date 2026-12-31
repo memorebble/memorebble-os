@@ -1,7 +1,7 @@
 name: Release
 
 # Started by hand. Builds the only watch that Memorebble has been tested on, and
-# publishes a pre-release, which the Memorebble Updater finds by its file name.
+# publishes a release, which the Memorebble Updater finds by its file name.
 on:
   workflow_dispatch:
     inputs:
@@ -130,4 +130,4 @@ jobs:
         run: |
           gh release create "$VERSION" "memorebble_${VERSION}_pvt_both_slots.pbz" \
             --target "$GITHUB_SHA" --title "Memorebble $VERSION" \
-            --notes-file .github/release-notes.md --prerelease
+            --notes-file .github/release-notes.md --latest
