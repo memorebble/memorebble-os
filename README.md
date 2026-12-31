@@ -1,8 +1,16 @@
 <p align="center">
-  <img src="docs/_static/images/memorebble.svg" alt="" width="112">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/_static/images/memorebble-logo-dark.svg">
+    <img src="docs/_static/images/memorebble-logo.svg" alt="Memorebble" width="320">
+  </picture>
 </p>
 
-<h1 align="center">Memorebble</h1>
+<p align="center">
+  <a href="https://github.com/memorebble/memorebble-os/releases"><img src="https://img.shields.io/github/v/release/memorebble/memorebble-os?include_prereleases&label=firmware&color=FA4A36" alt="Newest firmware"></a>
+  <a href="https://github.com/memorebble/memorebble-os/actions/workflows/release.yml"><img src="https://github.com/memorebble/memorebble-os/actions/workflows/release.yml/badge.svg" alt="Release build"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/watch-Pebble%20Time%202%20(pvt)-FA4A36" alt="Watch: Pebble Time 2 (pvt)"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/memorebble/memorebble-os" alt="Licence"></a>
+</p>
 
 <p align="center">
   The colour timeline, big app cards and paper folds, back on the Pebble Time 2.
@@ -16,6 +24,25 @@
 
 Memorebble is an unofficial version of [PebbleOS](https://github.com/coredevices/PebbleOS). It isn't
 connected with Pebble or Core Devices.
+
+## Resources
+
+### Getting Started
+
+- 🌐 [Website](https://memorebble.github.io)
+- ⬇️ [Firmware downloads](https://github.com/memorebble/memorebble-os/releases)
+- 📱 [Memorebble Updater for Android](https://github.com/memorebble/updater)
+
+### Code and Development
+
+- 🛠️ [Build it yourself](#build)
+- 📖 [PebbleOS documentation](https://pebbleos.readthedocs.io/latest)
+- ⌚ [Official PebbleOS](https://github.com/coredevices/PebbleOS)
+
+### Support
+
+- ✉️ [memorebble@gmail.com](mailto:memorebble@gmail.com)
+- 🔒 [Report a security problem](SECURITY.md)
 
 ## What it adds
 
