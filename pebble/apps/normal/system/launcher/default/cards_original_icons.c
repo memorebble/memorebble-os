@@ -1,6 +1,8 @@
-// The clock that Pebble firmware 3.x draws on the Watchfaces card. It is artwork of Pebble
-// Technology Corp. and not part of the released PebbleOS, so the license of this repository may
-// not cover it. Without this file, the build uses an icon of PebbleOS.
+// The clock that Pebble firmware 3.x draws on the Watchfaces card. It was reverse engineered from
+// the assembly code of firmware 3.14: the shapes and the movement are the original ones, and the C
+// code is new. It is artwork of Pebble Technology Corp. and not part of the released PebbleOS, so
+// the license of this repository may not cover it. Without this file, the build uses an icon of
+// PebbleOS.
 
 #include "cards_original_icons.h"
 
