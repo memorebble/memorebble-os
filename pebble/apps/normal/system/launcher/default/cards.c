@@ -6,6 +6,7 @@
 #ifdef CONFIG_CLASSIC_UI
 
 #include "cards_live_text.h"
+#include "cards_original_icons.h"
 #include "cards_status.h"
 
 #include <inttypes.h>
@@ -112,6 +113,8 @@ typedef struct CardLayout {
   LauncherCardsLayout card;
   uint8_t icon_size;
   uint8_t settings_icon_size;
+  //! Width of the card that the Watchfaces icon is drawn for
+  uint8_t watchfaces_icon_width;
   uint8_t title_y;
   uint8_t title_height; //!< Zero if there is no title
   uint8_t text_y;
@@ -135,6 +138,7 @@ static const CardLayout s_classic_layouts[] = {
         .card = {COMPACT_CARD, .frame = 3},
         .icon_size = 89,
         .settings_icon_size = 56,
+        .watchfaces_icon_width = 134,
         .title_y = 5,
         .title_height = 20,
         .text_y = 112,
@@ -147,6 +151,7 @@ static const CardLayout s_classic_layouts[] = {
         .card = {DEFAULT_CARD, .frame = 4},
         .icon_size = 112,
         .settings_icon_size = 70,
+        .watchfaces_icon_width = 168,
         .title_y = 4,
         .title_height = 25,
         .text_y = 142,
@@ -158,6 +163,7 @@ static const CardLayout s_classic_layouts[] = {
     .card = {FULL_SCREEN_CARD, .frame = 4},
     .icon_size = 112,
     .settings_icon_size = 70,
+    .watchfaces_icon_width = 168,
     .title_y = 4,
     .title_height = 25,
     .text_y = 142,
@@ -173,6 +179,7 @@ static const CardLayout s_kickstarter_layouts[] = {
         .card = {COMPACT_CARD, .frame = 5, .caption_height = 31},
         .icon_size = 72,
         .settings_icon_size = 54,
+        .watchfaces_icon_width = 108,
         .title_y = 4,
         .title_height = 20,
         .text_y = 116,
@@ -185,6 +192,7 @@ static const CardLayout s_kickstarter_layouts[] = {
         .card = {DEFAULT_CARD, .frame = 7, .caption_height = 38},
         .icon_size = 80,
         .settings_icon_size = 64,
+        .watchfaces_icon_width = 134,
         .title_y = 3,
         .title_height = 25,
         .text_y = 145,
@@ -196,6 +204,7 @@ static const CardLayout s_kickstarter_layouts[] = {
     .card = {FULL_SCREEN_CARD, .frame = 7, .caption_height = 38},
     .icon_size = 80,
     .settings_icon_size = 64,
+    .watchfaces_icon_width = 134,
     .text_y = 145,
   },
 };
@@ -730,11 +739,19 @@ static int16_t prv_get_classic_y(const CardLayout *layout, int16_t small_y, int1
 //! Draw the icon of a card
 //! @param center Middle of the space for the icon, for cards with a caption
 static void prv_draw_icon(GContext *ctx, const LauncherCardsData *data, const CardContent *content,
-                          int16_t card_y, GPoint center) {
+                          int16_t card_y, GPoint center, uint32_t elapsed_ms) {
   const CardLayout *layout = data->layout;
   const bool has_caption = (layout->card.caption_height > 0);
   if (!has_caption) {
     center.y = card_y + prv_get_classic_y(layout, SMALL_ICON_CENTER_Y, LARGE_ICON_CENTER_Y);
+  }
+
+  if (LAUNCHER_CARDS_HAS_ORIGINAL_ICONS && (content->app_id == APP_ID_WATCHFACES)) {
+    const int16_t width = layout->watchfaces_icon_width;
+    const int16_t top =
+        has_caption ? (center.y - launcher_cards_get_watchfaces_icon_center_y(width)) : card_y;
+    launcher_cards_draw_watchfaces_icon(ctx, GPoint(center.x, top), width, elapsed_ms);
+    return;
   }
 
   const GBitmap *bitmap = content->reel ? kino_reel_get_gbitmap(content->reel) : nullptr;
@@ -755,7 +772,8 @@ static void prv_draw_icon(GContext *ctx, const LauncherCardsData *data, const Ca
 }
 
 static bool prv_has_icon(const CardContent *content) {
-  return content->reel || content->image;
+  return content->reel || content->image ||
+         (LAUNCHER_CARDS_HAS_ORIGINAL_ICONS && (content->app_id == APP_ID_WATCHFACES));
 }
 
 //! Draw the name of an app without an icon in the middle of its card, as firmware 3.x does
@@ -813,7 +831,7 @@ static void prv_draw_card(GContext *ctx, LauncherCardsData *data, uint16_t index
     if (is_settings) {
       icon_box.size.h -= LAUNCHER_CARDS_BOX_HEIGHT;
     }
-    prv_draw_icon(ctx, data, content, y, grect_center_point(&icon_box));
+    prv_draw_icon(ctx, data, content, y, grect_center_point(&icon_box), elapsed_ms);
   }
 
   char date[24];
@@ -941,9 +959,12 @@ static void prv_start_card_animation(LauncherCardsData *data, bool resume) {
   const AppMenuNode *node = prv_get_node(data, data->index);
   CardContent *content = prv_get_content(data, node);
   prv_update_live_text(data, content, node);
-  uint32_t duration_ms = prv_get_marquee_duration_ms(data, content);
+  const bool has_moving_icon =
+      LAUNCHER_CARDS_HAS_ORIGINAL_ICONS && (node->install_id == APP_ID_WATCHFACES);
+  uint32_t duration_ms =
+      has_moving_icon ? ANIMATION_DURATION_INFINITE : prv_get_marquee_duration_ms(data, content);
   pbl_tick_t start_ticks = pbl_uptime_ticks();
-  if (resume_ticks != 0) {
+  if ((resume_ticks != 0) && !has_moving_icon) {
     const uint32_t elapsed_ms = (start_ticks - resume_ticks) * 1000 / PBL_TICK_HZ;
     duration_ms -= PBL_MIN(elapsed_ms, duration_ms);
     start_ticks = resume_ticks;

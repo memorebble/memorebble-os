@@ -101,5 +101,6 @@ Report problems with Memorebble to memorebble@gmail.com, not to the PebbleOS pro
 
 ## Licence
 
-Memorebble has the same licences as PebbleOS, see [LICENSE](LICENSE). Pebble is a trademark of its
-owner.
+Memorebble has the same licences as PebbleOS, see [LICENSE](LICENSE). The one exception is
+the clock on the Watchfaces card: it is original artwork of Pebble firmware 3.x, which the licence
+may not cover. Pebble is a trademark of its owner.

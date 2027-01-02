@@ -19,3 +19,7 @@ else()
 endif()
 pbl_library()
 pbl_library_sources(${source})
+# Optional, see launcher/default/cards_original_icons.h
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/default/cards_original_icons.c)
+  pbl_library_compile_definitions(LAUNCHER_CARDS_HAS_ORIGINAL_ICONS=1)
+endif()
